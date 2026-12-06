@@ -15,6 +15,12 @@ Record a football replay from a browser tab, find moments in the saved match, an
 
 Individual suggestions normally use 18 seconds of build-up and 12 seconds after the event. The queue adjusts that window when two actions fit together. At the recording boundaries the window shifts to keep 30 seconds. A shorter recording exports at its own length.
 
+### Make a match supercut
+
+Tick **In supercut** beside the clips you want, or give a moment an accepted review label. **False alarm** removes that observation from the selection. **Select review queue** includes the queue in one step; **Clear selection** starts again. You can also select lower-confidence clips in **All suggestions**. The summary shows the resulting length. Each selection keeps the window shown in that view.
+
+**Preview** opens a player directly under the selected row, inside the ordinary page. **Preview supercut** builds one continuous video with sound and plays it in the supercut section. **Export supercut MP4** downloads that same H.264/AAC movie. Clips run in source chronology, regardless of queue rank or selection order. Overlapping and adjoining windows are merged so the same footage is never repeated. Encoding happens locally and can be cancelled. The app keeps only the latest completed supercut in memory for preview and export; changing the recording clears it. Review JSON version 5 includes the selected windows and per-observation selections.
+
 Times throughout the editor are elapsed file seconds. Recording clocks include any studio build-up, half-time or breaks that you captured.
 
 ## What gets recognised

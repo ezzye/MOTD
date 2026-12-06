@@ -408,3 +408,6 @@ canvas {
     flex-wrap: wrap;
   }
 }
+.inlinePreview { flex: 1 0 100%; width: 100%; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.inlinePreview video { display: block; width: 100%; max-height: 65vh; background: #000; margin: 8px 0; }
+.controls input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--accent); }

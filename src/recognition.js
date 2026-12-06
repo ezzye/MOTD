@@ -1,3 +1,4 @@
+import { confirmedFinish } from './finish-calls.js';
 import { commentaryChance } from './chances.js';
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny';
 
@@ -22,6 +23,13 @@ const GOAL_CALLS = [
 ];
 const GOAL_KICK_OR_PREVIEW = /\b(?:goal kick|(?:can|could|may|might|should|would) (?:he |she |they )?(?:have )?scor(?:e|ed)|(?:looking|needs?|hopes?) to score|(?:look(?:ing)? for|needs?|search(?:es|ing)? for) (?:a|the|an) (?:goal|equali[sz]er)|if (?:he|she|they) scores?)\b/i;
 const HISTORICAL_CALL = /\b(?:remember (?:when|how)|(?:last|previous) (?:match|game|season)|last (?:night|week|month|year)|yesterday|earlier (?:today|this (?:match|game)|in the (?:match|game)))\b/i;
+// A goalkeeper's lineup role, career tally or prediction about a winner can
+// contain the same words as a live goal call.
+const NON_LIVE_GOAL = /\b(?:starts? in goal|in goal (?:today|tonight)|(?:his|her|their|the) \d+(?:st|nd|rd|th) goal for|(?:scored|got) (?:his|her|their) (?:first|second|third|debut) goal for|(?:might|could|would|may) (?:well )?be (?:the|a) winning goal|goal of the (?:week|month|season|night)|scored a goal here before)\b/i;
+const TALLY_NUMBER = '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|twenty)';
+const CAREER_TALLY = new RegExp(
+  `\\b(?:scor(?:es?|ed) ${TALLY_NUMBER} goals? (?:in|across|from) (?:the last )?${TALLY_NUMBER} (?:games?|matches|appearances?|starts?)|\\d+(?:st|nd|rd|th) goal for)\\b`, 'gi',
+);
 const HYPOTHETICAL_FINISH = /\b(?:(?:if|unless|suppose)(?: [\w'-]+){0,5} (?:takes?|grabs?|makes?|goes|scores?|knocks?|tucks?|slots?|turns?|pokes?|taps?|heads?|shot)|(?:didn't|did not|doesn't|does not|don't|do not|couldn't|could not|never) (?:actually )?(?:knock|tuck|slot|turn|poke|tap|head) it in)\b/i;
 const DISALLOWED = /\b(?:no goal|(?:it|that)(?:'s| is) not a goal|not (?:going to be )?a goal|disallowed|(?:ruled|chalked|waved|rules|chalks|waves) (?:it |the goal )?(?:out|off)|(?:the flag|flag) (?:is|'s) up|given offside)\b/i;
 const REPLAY = /\b(?:replay(?:s|ing|ed)?|see (?:that|it|the goal) again|(?:look|looking|watch) (?:back )?at (?:that|it|the goal) again|another look at|scored (?:earlier|in the first half|last week)|(?:earlier|opening|first|second) goal again)\b/i;
@@ -55,14 +63,23 @@ export function parseCaptions(text) {
 
 export function captionCandidates(cues) {
   const candidates = [];
+  // Blank the statistical phrase while retaining the offsets of any live call
+  // in the same cue. "She scores! Her 20th goal for City" still has a finish.
+  const goalCues = cues.map(cue => {
+    const body = cue.body.replace(CAREER_TALLY, tally => ' '.repeat(tally.length));
+    return body === cue.body ? cue : { ...cue, body };
+  });
   let replayUntil = -1;
   for (const [index, cue] of cues.entries()) {
     if (REPLAY.test(cue.body)) replayUntil = cue.end + 5;
     if (cue.start <= replayUntil) continue;
 
-    const goalCall = GOAL_CALLS.some((pattern) => pattern.test(cue.body))
+    const liveText = goalCues[index].body;
+    const finish = confirmedFinish(goalCues, index);
+    const goalCall = (finish || GOAL_CALLS.some(pattern => pattern.test(liveText)))
       && !GOAL_KICK_OR_PREVIEW.test(cue.body) && !DISALLOWED.test(cue.body)
-      && !HISTORICAL_CALL.test(cue.body) && !HYPOTHETICAL_FINISH.test(cue.body);
+      && !HISTORICAL_CALL.test(cue.body) && !HYPOTHETICAL_FINISH.test(cue.body)
+      && (finish || !NON_LIVE_GOAL.test(liveText));
     let cancelled = false;
     if (goalCall) {
       for (let later = index + 1; later < cues.length && cues[later].start <= cue.end + 6; later += 1) {
@@ -76,7 +93,8 @@ export function captionCandidates(cues) {
     const caption = { start: cue.start, end: cue.end, text: cue.body.slice(0, 180) };
     const candidate = { time: cue.start, source: 'caption', confidence: 'moderate', evidence: { caption } };
     if (goalCall && !cancelled) {
-      candidates.push({ ...candidate, kind: 'possible-goal', score: 12,
+      candidates.push({ ...candidate, time: finish?.time ?? candidate.time, kind: 'possible-goal', score: finish ? 17 : 12,
+        evidence: finish ? { caption, finishCall: finish } : { caption },
         reason: `Commentary may call a goal: “${caption.text}”` });
     }
     const typed = commentaryChance(cue, cues[index - 1]);

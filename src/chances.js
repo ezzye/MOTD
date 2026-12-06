@@ -14,6 +14,7 @@ const saveCalls = [
   /\b(?:gets?|got|sticks?|stuck) (?:a|his|her|both) (?:strong )?(?:glove|hands?|fingertips?) (?:to|on) (?:it|that|the (?:ball|shot))\b/i,
 ];
 const missCalls = [
+  /\b(?:flash(?:es|ed)|curl(?:s|ed)|drill(?:s|ed)|guide[sd]?) (?:one|it|a shot|an effort) (?:just |narrowly )?(?:past|by (?:the side of )?) ?(?:the )?(?:far |near )?(?:post|upright)\b/i,
   /\b(?:off|against|onto|hits?|strikes?|clips?|rattles?|struck|clipped|rattled|hit) (?:the |that |a )?(?:outside of the |inside of the |far |near )?(?:post|bar|crossbar|woodwork|upright)\b/i,
   /\b(?:just|narrowly|inches|agonisingly|agonizingly|fractionally|flashes|whistles|curls|flies) (?:past|wide)(?:\s+of\b|[.!?,]|\s*$)|\b(?:just|narrowly|inches|whistles|flies) (?:over|above) (?:the (?:cross)?bar|the top)\b/i,
   /\bdeflect(?:s|ed|ion|or)?(?:[,! ]+[\w'-]+){0,2} (?:off|on ?to|against|makes?|hits?) (?:the )?(?:post|bar|woodwork)\b/i,
@@ -26,7 +27,7 @@ const contextualSave = /\b(?:straight at|down (?:to (?:his|her) (?:left|right)|(
 const tentative = /\b(?:what a chance|(?:big|great|huge|clear|golden|glorious) (?:chance|opportunity)|(?:goes?|went) (?:for goal|close)|(?:has|had) (?:a )?(?:shot|go at goal)|(?:shot|effort) on (?:goal|target)|tries? (?:his|her) luck)\b/i;
 const retrospective = /\b(?:last (?:week|season|night|game)|all season|so far this season|on the replay|in the replay|watch (?:that|it) again|look(?:ing)? back at|earlier (?:in the|today)|would (?:have|need)|could have (?:made|been)|if (?:he|she|they) (?:can|could|had)|has(?:n't| not) (?:had|needed) to make a save|did(?:n't| not) (?:have to |need to )?(?:make a save|save it))\b/i;
 const matchSummary = /\b(?:what (?:a|an) (?:chance|opportunity) (?:that|it) was|(?:after|before) the break|(?:still )?waiting to (?:really )?(?:create|generate|fashion)|(?:have|has|'ve|'s) (?:also )?hit the (?:post|bar) (?:as well|earlier)|(?:were|was) able to stay in the game)\b/i;
-const timeOrDistanceOver = /\bjust over (?:\d+|a |an |one|two|three|four|five|six|seven|eight|nine|ten|half|twenty|thirty|forty|fifty|sixty)\b/i;
+const timeOrDistanceOver = /\bjust over (?:hit|hits|hitting|\d+|a |an |one|two|three|four|five|six|seven|eight|nine|ten|half|twenty|thirty|forty|fifty|sixty)\b/i;
 const misleading = /\b(?:save (?:time|money|energy)|post[- ]match|over the (?:next|last) (?:week|month)|wide (?:players?|areas?|positions?|to the))\b/i;
 
 // Short adjacent cues often divide a shot and the keeper's response.

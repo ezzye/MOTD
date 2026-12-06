@@ -11,12 +11,13 @@ const woodwork = /\b(?:post|bar|crossbar|woodwork|upright)\b/i;
 export function recogniseReboundSaves(cues, scores) {
   const results = [];
   for (const score of scores) {
-    const prior = cues.filter(cue => cue.start <= score.time && cue.end >= score.time - 24);
+    const changeAt = score.evidence?.firstChangedAt ?? score.time;
+    const prior = cues.filter(cue => cue.start <= changeAt && cue.end >= changeAt - 24);
     const shot = prior.map((cue, i) => ({ cue, chance: commentaryChance(cue, prior[i - 1]) }))
       .filter(({ chance }) => chance?.outcome === 'near-miss' && woodwork.test(chance.trigger)
-        && chance.time <= score.time && score.time - chance.time <= 24).at(-1);
+        && chance.time <= changeAt && changeAt - chance.time <= 24).at(-1);
     if (!shot) continue;
-    const after = cues.filter(cue => cue.start >= score.time && cue.start <= score.time + 80);
+    const after = cues.filter(cue => cue.start >= changeAt && cue.start <= changeAt + 80);
     let context;
     let confirmation;
     for (const cue of after) {
@@ -35,7 +36,7 @@ export function recogniseReboundSaves(cues, scores) {
       evidence: {
         caption: { start: shot.cue.start, end: shot.cue.end, text: shot.cue.body },
         trigger: shot.chance.trigger,
-        scoreChangeTime: score.time,
+        scoreChangeTime: changeAt,
         replayContext: { start: context.start, end: context.end, text: context.body },
         saveConfirmation: { start: confirmation.start, end: confirmation.end, text: confirmation.body },
       },

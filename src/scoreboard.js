@@ -1,6 +1,8 @@
-// Track a fixed pair of score digits. A static background and repeated matching
-// readings reject scene cuts and temporary broadcast graphics. No OCR model is required.
+// Track the user-selected pair of digits locally, with a fixed-patch fallback
+// for graphics without nearby stable lettering.
 import { BlobSource, Input, MP4, QTFF, MATROSKA, WEBM, CanvasSink } from 'mediabunny';
+
+import { createGraphicReader, trackGraphicScore } from './score-graphic.js';
 
 const WIDTH = 80;
 const HEIGHT = 32;
@@ -108,10 +110,41 @@ export function createScoreTracker(initial, startTime) {
   };
 }
 
+// Preserve the native detail of a normal user crop, bounding the working
+// canvas on high-resolution media and unusually large selections.
+function graphicWindow(picture, selection) {
+  const x = Math.round(selection.x * picture.width);
+  const y = Math.round(selection.y * picture.height);
+  const w = Math.max(1, Math.round(selection.w * picture.width));
+  const h = Math.max(1, Math.round(selection.h * picture.height));
+  const sw = Math.min(picture.width, w * 5);
+  const sh = Math.min(picture.height, h * 4);
+  const sx = Math.max(0, Math.min(x - w * 2, picture.width - sw));
+  const sy = Math.max(0, Math.min(y - h * 1.5, picture.height - sh));
+  const scale = Math.min(1, 72 / w, 36 / h);
+  const width = Math.max(1, Math.round(sw * scale));
+  const height = Math.max(1, Math.round(sh * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const frame = new Uint8Array(width * height);
+  return {
+    geometry: { width, height, x: (x-sx)*width/sw, y: (y-sy)*height/sh,
+      w: w*width/sw, h: h*height/sh },
+    read(source) {
+      context.drawImage(source, sx, sy, sw, sh, 0, 0, width, height);
+      const rgba = context.getImageData(0, 0, width, height).data;
+      for (let i = 0; i < frame.length; i++) frame[i] = luminance(rgba, i * 4);
+      return frame;
+    },
+  };
+}
+
 export async function scanScoreboard(
   file,
   calibration,
-  { signal, onProgress = () => {} } = {},
+  { signal, onProgress = () => {}, onPresence = () => {} } = {},
 ) {
   const input = new Input({
     source: new BlobSource(file),
@@ -125,7 +158,7 @@ export async function scanScoreboard(
       );
     const duration = await track.computeDuration();
     const start = calibration.time;
-    const interval = 6;
+    const interval = 4;
     const sink = new CanvasSink(track, { poolSize: 1 });
     const patch = document.createElement('canvas');
     patch.width = WIDTH;
@@ -154,23 +187,39 @@ export async function scanScoreboard(
         'Seek to a frame with the score visible and select the digits again.',
       );
     const reference = read(first);
-    const update = createScoreTracker(reference, start);
+    const fixedUpdate = createScoreTracker(reference, start);
+    const window = graphicWindow(first.canvas, calibration);
+    const initial = window.read(first.canvas);
+    const locate = createGraphicReader(initial, window.geometry, reference.dark);
+    const initialDigits = locate?.(initial)?.digits;
+    const update = initialDigits ? trackGraphicScore(initialDigits, start) : undefined;
     const times = [];
-    for (let second = start + interval; second < duration; second += interval)
-      times.push(second);
-    const results = [];
-    let i = 0;
+    for (let second = 0; second < duration; second += interval) times.push(second);
+    const tracked = [];
+    const fixed = [];
+    let i = 0, visibleAfterCalibration = 0;
     for await (const frame of sink.canvasesAtTimestamps(times)) {
       signal?.throwIfAborted();
       const t = times[i++];
       if (frame) {
-        const moment = update(read(frame, reference), t);
-        if (moment) results.push(moment);
+        const observation = locate?.(window.read(frame.canvas));
+        if (locate) onPresence(t, !!observation);
+        if (t > start) {
+          if (observation && update) {
+            visibleAfterCalibration++;
+            const moment = update(observation.digits, t);
+            if (moment) tracked.push(moment);
+          }
+          const fallback = fixedUpdate(read(frame, reference), t);
+          if (fallback) fixed.push(fallback);
+        }
       }
       onProgress(i / times.length);
     }
     onProgress(1);
-    return results;
+    // A crop with unreliable surrounding landmarks can still be read using
+    // the original sustained fixed-patch detector.
+    return visibleAfterCalibration >= 8 ? tracked : fixed;
   } finally {
     input.dispose();
   }

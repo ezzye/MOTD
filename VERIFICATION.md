@@ -1,5 +1,13 @@
 # Recognition and clipping verification
 
+## v0.5.0 goal tracking and close chances
+
+Two full development recordings were scanned in the offline desktop editor. Each used its existing English captions, an early score-digit selection and its original replay graphic. Synthetic tests exercise score graphic movement and resizing, cropped image edges, absent graphics, close-range finishes, repeated keeper commentary, separate keeper contacts and saves onto the post. The dedicated score tracker found five score changes in one full recording and three in the other. Each of the eight corresponding goals fell within its 30-second window. The largest difference between the estimated goal time and the previously checked action time was six seconds.
+
+A double save requires a separate call for the follow-up after the first save. The review JSON keeps both action estimates and the captions that distinguish them. An analyst can review the two stops in the same 30-second clip. The times are approximate because the broadcaster can update the score or describe contact after the ball moves.
+
+Both ranked predictions were frozen before applying the two reference lists. A correct label required a separate prediction of the right type within 12 seconds of the reference and within a clip containing that action. The five-goal recording reached 11/11 (five goals, five saves and one near miss) by clip 10 of 20, or five minutes of review. Its previous version correctly labelled 3/11 in 19 clips. The other recording retained 14/14 (three goals, nine saves and two near misses) by clip 14 of 15, or seven minutes. The total number of clips includes additional suggestions outside each selective reference list. These are development recordings. Accuracy on unseen broadcasts remains unmeasured.
+
 ## v0.4.0 automatic clip types
 
 The offline Chrome editor was run on a full recording with aligned local captions and a saved scoreboard and replay-graphic calibration. The displayed queue and exported review agreed on the primary labels and clip windows. The app exported a clip with its predicted goal type in the filename. FFprobe measured 30.000 seconds of H.264 video and 30.000 seconds of AAC audio.

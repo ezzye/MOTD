@@ -8,12 +8,13 @@ const DIRECT_GOAL = /\b(?:scores|goal for|what a goal|it's in|(?:the|an? own) go
 const ATTACK = /\b(?:cross(?:es|ed)?|flicks?|slips?|plays?|threads?|slides?|squares?|cuts?|pulls?|through ball|here'?s|here is)\b/i;
 const UNCERTAIN_OUTCOME = /\b(?:maybe|perhaps|possibly|(?:not|aren't|isn't) sure|i think|looks? like|(?:might|may|could) have|did (?:he|she|they) (?:get|save|stop|tip|touch)|did (?:it|that) (?:hit|strike|clip|take))\b/i;
 
-function eventWeight(event) {
+function signalWeight(event) {
   if (event.kind === 'manual' || event.source === 'manual') return 30;
   if (event.kind === 'score-change') return 26;
-  if (event.evidence?.retrospective || (event.kind !== 'chance' && event.kind !== 'possible-goal')) return 0;
+  if (event.evidence?.retrospective || event.evidence?.speculative || (event.kind !== 'chance' && event.kind !== 'possible-goal')) return 0;
 
   const { caption, trigger, keeper, replay, previousCue, audio } = event.evidence ?? {};
+  if (event.evidence?.keeperSequence || event.evidence?.nearPostFinish) return 21;
   if (event.kind === 'chance' && event.outcome === 'save' && keeper) return 21;
   const text = caption?.text?.replace(/[‘’]/g, "'") ?? '';
   const retrospective = RETROSPECTIVE.exec(text);
@@ -22,6 +23,7 @@ function eventWeight(event) {
   if (retrospective && !crossesCue) return 0;
   if (event.kind === 'possible-goal') {
     if (GOAL_REVIEW.test(text) || GOAL_TALK.test(text)) return 0;
+    if (event.evidence?.finishCall) return audio ? 24 : 22;
     return DIRECT_GOAL.test(text) ? (audio ? 17 : 12) : 0;
   }
 
@@ -35,6 +37,16 @@ function eventWeight(event) {
     if (audio && ATTACK.test(previousCue ?? '') && /^[\p{L}'-]+$/u.test(trigger ?? '')) return 8;
   }
   return 0;
+}
+
+function eventWeight(event) {
+  const weight = signalWeight(event);
+  // Graphics disappear during replays and close-ups. Missing graphic evidence
+  // lowers review priority but leaves a football call available in the queue.
+  if (event.evidence?.scoreGraphicNearby === false && event.kind !== 'manual' && event.kind !== 'score-change') {
+    return weight * 0.45;
+  }
+  return weight;
 }
 
 function compareEvents(first, second) {
@@ -79,13 +91,18 @@ function classifyEvent(event, weight, clip) {
   if (kind === 'score-change') {
     type = 'goal';
     const call = evidence?.corroboration;
-    if (call?.kind === 'possible-goal' && eventWeight(call) && call.time >= clip.start && call.time < clip.end) {
+    const estimate = evidence?.estimatedActionAt;
+    const hasEstimate = Number.isFinite(estimate);
+    if (call?.kind === 'possible-goal' && eventWeight(call) && call.time >= clip.start && call.time < clip.end
+      && (!hasEstimate || Math.abs(call.time - estimate) <= 6)) {
       time = call.time;
       source = `scoreboard+${call.source ?? 'caption'}`;
       reason = 'A live goal call accompanies a sustained change in the score graphic.';
     } else {
       source = 'scoreboard';
-      reason = 'The selected score graphic changed and stayed changed. The time is the first changed reading.';
+      reason = hasEstimate
+        ? 'The score graphic changed and stayed changed. The goal time is estimated separately from the first changed reading.'
+        : 'The selected score graphic changed and stayed changed. The time is the first changed reading.';
     }
   } else if (kind === 'possible-goal') {
     type = 'goal';
@@ -99,11 +116,19 @@ function classifyEvent(event, weight, clip) {
     status = 'uncertain';
     reason = 'The commentary suggests this outcome but expresses doubt.';
   }
-  return { type, status, time, eventTime: event.time, source, reason: reason ?? 'The recogniser detected evidence of this outcome.' };
+  const sequence = evidence?.keeperSequence;
+  return {
+    type, status, time, eventTime: event.time, source,
+    ...(type === 'save' && sequence && { contact: { sequenceId: sequence.id, ordinal: sequence.ordinal } }),
+    reason: reason ?? 'The recogniser detected evidence of this outcome.',
+  };
 }
 
 function sameShot(first, second) {
   if (first.prediction.type === 'goal' || second.prediction.type === 'goal') return false;
+  const firstContact = first.prediction.contact;
+  const secondContact = second.prediction.contact;
+  if (firstContact && firstContact.sequenceId === secondContact?.sequenceId) return firstContact.ordinal === secondContact.ordinal;
   const a = first.event.evidence;
   const b = second.event.evidence;
   const near = Math.abs(first.event.time - second.event.time) < 2;
@@ -131,16 +156,17 @@ function clipTypes(group, clip, primary) {
     reason: 'The recogniser found an attacking passage without identifying the outcome.',
   } : null);
 
-  const types = new Set([first?.type]);
+  const types = new Set();
   const secondary = supported.slice(1).sort((a, b) => a.prediction.time - b.prediction.time).flatMap(({ prediction }) => {
-    if (types.has(prediction.type)) return [];
-    types.add(prediction.type);
+    const alreadyListed = prediction.type === first?.type || types.has(prediction.type);
+    if (alreadyListed && !prediction.contact) return [];
+    if (prediction.type !== first?.type) types.add(prediction.type);
     return [prediction];
   });
   return {
     primaryType: first?.type ?? null,
     primaryTypeStatus: first?.status ?? null,
-    secondaryTypes: secondary.map(item => item.type),
+    secondaryTypes: [...types],
     typeEvidence: first ? [first, ...secondary] : [],
   };
 }

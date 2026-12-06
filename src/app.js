@@ -1,4 +1,6 @@
 import { scanReplays, mergeReplayCandidates, createReplayFrameMatcher } from './replays.js';
+import { annotateGraphicPresence } from './graphic-presence.js';
+import { mergeClosePlayCandidates } from './close-play.js';
 import { markRetrospectiveCalls } from './commentary-context.js';
 import { buildShortlist, classifySuggestion } from './shortlist.js';
 import { scanKeeperSaves } from './keeper.js';
@@ -131,6 +133,14 @@ function suggestionRow(event) {
   const clip = clipWindow(event.time, player.duration);
   return { time: event.time, clip, events: [event], ...classifySuggestion(event, clip) };
 }
+function typeName(row, type) {
+  if (type === 'save') {
+    const stops = row.typeEvidence.filter(item => item.type === 'save').length;
+    if (stops === 2) return 'Double save';
+    if (stops > 2) return stops + ' saves';
+  }
+  return clipTypeNames[type];
+}
 function reviewControl(item) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Review ' + prediction(item) + ' at ' + time(item.time));
@@ -144,6 +154,9 @@ function reviewControl(item) {
 }
 function sameObservation(previous, current) {
   if (previous.kind !== current.kind) return false;
+  const oldStop = previous.evidence?.keeperSequence?.ordinal;
+  const newStop = current.evidence?.keeperSequence?.ordinal;
+  if ((oldStop ?? 1) !== (newStop ?? 1)) return false;
   const originalTime = current.evidence?.keeper?.candidateTime;
   return Math.abs(previous.time - current.time) < 1 ||
     (originalTime != null && Math.abs(previous.time - originalTime) < 0.01);
@@ -170,7 +183,7 @@ function render() {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
     const controls = document.createElement('div');
-    const typed = row.primaryType && clipTypeNames[row.primaryType];
+    const typed = row.primaryType && typeName(row, row.primaryType);
     title.textContent = typed
       ? row.primaryTypeStatus === 'uncertain' ? 'Possible ' + typed.toLowerCase() : typed
       : prediction(row.events[0]);
@@ -187,6 +200,8 @@ function render() {
       const detail = document.createElement('p');
       detail.textContent = time(item.time) + ' · ' + item.reason;
       if (item.evidence?.retrospective) detail.textContent += ' The commentary refers back to an earlier action.';
+      if (item.evidence?.speculative) detail.textContent += ' The commentator is anticipating a possible outcome.';
+      if (item.evidence?.scoreGraphicNearby === false) detail.textContent += ' The score graphic was absent around this call.';
       entry.append(detail, reviewControl(item));
       details.append(entry);
     }
@@ -200,7 +215,7 @@ function render() {
     if (row.secondaryTypes.length) {
       const secondary = document.createElement('span');
       secondary.className = 'secondaryTypes';
-      secondary.textContent = 'Also in this clip ' + row.secondaryTypes.map(type => clipTypeNames[type]).join(' · ');
+      secondary.textContent = 'Also in this clip ' + row.secondaryTypes.map(type => typeName(row, type)).join(' · ');
       info.append(secondary);
     }
     info.append(details);
@@ -382,6 +397,7 @@ $('analyze').onclick = () =>
       visual = [],
       audioOK = false;
     const notices = [];
+    const graphicSamples = [];
     try {
       audio = await analyzeMatch(file, {
         captionText,
@@ -404,6 +420,7 @@ $('analyze').onclick = () =>
       try {
         visual = await scanScoreboard(file, calibration, {
           signal,
+          onPresence: (time, visible) => graphicSamples.push({ time, visible }),
           onProgress: (p) => show((1 + p) / stages, 'Checking score graphic'),
         });
       } catch (e) {
@@ -445,7 +462,8 @@ $('analyze').onclick = () =>
     signal.throwIfAborted();
     const upgraded = new Set(keepers.map(hit => hit.evidence.keeper.candidateTime));
     const otherEvents = detected.filter(event => !(event.kind === 'chance' && event.outcome === 'attempt' && upgraded.has(event.time)));
-    moments = markRetrospectiveCalls([...otherEvents, ...keepers], cues);
+    const closePlays = mergeClosePlayCandidates([...otherEvents, ...keepers], cues, replays);
+    moments = annotateGraphicPresence(markRetrospectiveCalls(closePlays, cues), graphicSamples);
     for (const row of moments) {
       const old = prior.find(
         (p) => sameObservation(p, row),
@@ -469,7 +487,7 @@ $('analyze').onclick = () =>
       : 'Scan complete. No candidates were found. Add captions, select the score or mark a moment in the player.';
     status([summary, ...new Set(notices)].join(' '));
   });
-async function cut(second, lead, { primaryType, primaryTypeStatus } = {}) {
+async function cut(second, lead, row = {}) {
   return run(async (signal, show) => {
     const w = clipWindow(second, player.duration, { lead });
     show(0, 'Encoding MP4');
@@ -481,7 +499,8 @@ async function cut(second, lead, { primaryType, primaryTypeStatus } = {}) {
       onProgress: (p) => show(p, 'Encoding MP4'),
     });
     signal.throwIfAborted();
-    const typeSuffix = primaryType ? ' ' + (primaryTypeStatus === 'uncertain' ? 'possible-' : '') + primaryType : '';
+    const clipType = row.primaryType ? typeName(row, row.primaryType).toLowerCase().replaceAll(' ', '-') : '';
+    const typeSuffix = clipType ? ' ' + (row.primaryTypeStatus === 'uncertain' ? 'possible-' : '') + clipType : '';
     const name =
       file.name.replace(/\.[^.]+$/, '') +
       ' ' +
@@ -503,7 +522,7 @@ $('exportManual').onclick = () => {
 };
 $('saveReview').onclick = () => {
   const data = {
-    version: 3,
+    version: 4,
     shortlist: shortlist.map(row => ({ ...row, labels: predictionLabels(row.events) })),
     sourceFile: file.name,
     duration: player.duration,

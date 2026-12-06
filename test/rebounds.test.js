@@ -21,3 +21,11 @@ test('requires live woodwork, score change, replay context and affirmative evide
     assert.deepEqual(recogniseReboundSaves(cues,score),[]);
   }
 });
+
+test('anchors the rebound search to the observed score change when the estimated finish leads the shot call', () => {
+  const estimated = [{ time: 29, kind: 'score-change', evidence: { firstChangedAt: 36, estimatedActionAt: 29 } }];
+  const [action] = recogniseReboundSaves([live, angle, save], estimated);
+  assert.equal(action.outcome, 'save');
+  assert.equal(action.evidence.scoreChangeTime, 36);
+  assert.ok(action.time >= live.start && action.time <= live.end);
+});

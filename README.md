@@ -4,11 +4,13 @@ Turn a football recording into 30-second clips and a match supercut with sound. 
 
 **[Download MOTD 0.7.0 for desktop Chrome](https://github.com/ezzye/MOTD/releases/download/v0.7.0/MOTD.html)**
 
-## Watch MOTD in 40 seconds
+## Watch MOTD in 43 seconds
 
-https://github.com/user-attachments/assets/288b36bf-b1ac-4c07-945b-7bff199e7792
+https://github.com/user-attachments/assets/8662a54a-a8ed-4603-b146-ec3b7b978939
 
-Turn on sound for the narration. [Open or download the demo MP4](docs/media/motd-in-40-seconds.mp4)
+Turn on sound for the narration. [Open or download the 43-second demo MP4](docs/media/motd-in-43-seconds.mp4)
+
+Music by Young Gee. [Listen to “On a Train Back to Boston” on SoundCloud](https://soundcloud.com/ezzye-1/on-a-train-back-to-boston).
 
 ## Get your first clips
 

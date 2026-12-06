@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const candidateKinds = new Set(['score-change', 'possible-goal', 'chance', 'crowd', 'replay', 'manual']);
-const usage = 'Usage: node scripts/evaluate.mjs review.json reference.json [candidate-kind]';
+const usage = 'Usage: node scripts/evaluate.mjs review.json reference.json [candidate-kind | --shortlist]';
 
 function validateKind(kind, field) {
   if (!candidateKinds.has(kind)) {
@@ -18,7 +18,8 @@ function checkTime(time, duration, field) {
 }
 
 export function evaluate(review, reference, candidateKind) {
-  if (candidateKind !== undefined) validateKind(candidateKind, 'Candidate kind');
+  const useShortlist = candidateKind === '--shortlist';
+  if (!useShortlist && candidateKind !== undefined) validateKind(candidateKind, 'Candidate kind');
   if (!Number.isFinite(review?.duration) || review.duration <= 0 || !Array.isArray(review.events)) {
     throw new Error('Review must contain a positive finite duration and an events array.');
   }
@@ -26,9 +27,11 @@ export function evaluate(review, reference, candidateKind) {
 
   const { duration } = review;
   const expectedLength = Math.min(duration, 30);
-  const clips = review.events.flatMap((event, index) => {
+  if (useShortlist && !Array.isArray(review.shortlist)) throw new Error('This review has no exported shortlist.');
+  const rows = useShortlist ? review.shortlist : review.events;
+  const clips = rows.flatMap((event, index) => {
     const field = `Review event ${index + 1}`;
-    validateKind(event?.kind, `${field} kind`);
+    if (!useShortlist) validateKind(event?.kind, `${field} kind`);
     checkTime(event.time, duration, `${field} time`);
     const { start, end } = event.clip ?? {};
     checkTime(start, duration, `${field} clip start`);
@@ -39,7 +42,7 @@ export function evaluate(review, reference, candidateKind) {
     if (event.time < start || event.time > end) {
       throw new Error(`${field} time must be inside its clip window.`);
     }
-    return candidateKind === undefined || event.kind === candidateKind ? [{ start, end }] : [];
+    return useShortlist || candidateKind === undefined || event.kind === candidateKind ? [{ start, end }] : [];
   });
 
   const actions = reference.map((action, index) => {
@@ -53,7 +56,8 @@ export function evaluate(review, reference, candidateKind) {
 
   const coverage = actions.map(() => 0);
   let clipsContainingNoReference = 0;
-  for (const { start, end } of clips) {
+  let firstCompleteAt = actions.length === 0 ? 0 : null;
+  for (const [clipIndex, { start, end }] of clips.entries()) {
     let containedAction = false;
     for (const [index, action] of actions.entries()) {
       if (action.time >= start && action.time < end) {
@@ -62,11 +66,13 @@ export function evaluate(review, reference, candidateKind) {
       }
     }
     if (!containedAction) clipsContainingNoReference += 1;
+    if (useShortlist && firstCompleteAt === null && coverage.every(count => count > 0)) firstCompleteAt = clipIndex + 1;
   }
 
   const missed = actions.filter((_, index) => coverage[index] === 0);
   return {
-    candidateKind: candidateKind ?? null,
+    candidateKind: useShortlist ? null : candidateKind ?? null,
+    ...(useShortlist ? { queue: 'shortlist', clipsToCoverAll: firstCompleteAt } : {}),
     totalCandidates: clips.length,
     clipsContainingNoReference,
     referenceActionsFound: actions.length - missed.length,
@@ -88,7 +94,7 @@ async function readJson(filename, field) {
 async function main(args) {
   if (args.length < 2 || args.length > 3) throw new Error(usage);
   const [reviewPath, referencePath, candidateKind] = args;
-  if (candidateKind !== undefined) validateKind(candidateKind, 'Candidate kind');
+  if (candidateKind !== '--shortlist' && candidateKind !== undefined) validateKind(candidateKind, 'Candidate kind');
   const [review, reference] = await Promise.all([
     readJson(reviewPath, 'review'),
     readJson(referencePath, 'reference'),

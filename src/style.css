@@ -308,6 +308,10 @@ li p {
 li b {
   margin-left: 10px;
 }
+.reviewTabs button[aria-pressed="true"] { background: var(--accent); color: #131813; }
+.queuePosition { display: inline-block; min-width: 2.3em; font-weight: 700; color: var(--accent); }
+#candidates details { margin: .35em 0; }
+#candidates details > div { padding: .4em 0; }
 li .controls {
   margin: 0;
 }

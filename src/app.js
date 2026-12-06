@@ -1,4 +1,7 @@
 import { scanReplays, mergeReplayCandidates, createReplayFrameMatcher } from './replays.js';
+import { markRetrospectiveCalls } from './commentary-context.js';
+import { buildShortlist } from './shortlist.js';
+import { scanKeeperSaves } from './keeper.js';
 import { MatchCapture } from './recorder.js';
 import { recogniseReboundSaves, mergeReboundSaves } from './rebounds.js';
 import { analyzeMatch, parseCaptions } from './recognition.js';
@@ -12,6 +15,8 @@ const player = $('reviewVideo'),
 let file,
   fileURL,
   moments = [],
+  shortlist = [],
+  showAll = false,
   calibration,
   replayFrame,
   task,
@@ -23,7 +28,7 @@ let selection, pointer, cropFrame;
 const kinds = {
   crowd: 'Crowd reaction',
   'possible-goal': 'Possible goal',
-  'score-change': 'Score change',
+  'score-change': 'Possible goal (score change)',
   chance: 'Possible chance',
   replay: 'Broadcast replay',
   manual: 'Marked moment',
@@ -113,47 +118,86 @@ function sync() {
       $('recordStatus'),
     );
 }
+function prediction(event) {
+  if (event.outcome === 'save') return 'Possible save';
+  if (event.outcome === 'near-miss') return 'Possible near miss';
+  return kinds[event.kind] || event.kind;
+}
+function predictionLabels(events) {
+  return [...new Set(events.map(prediction))];
+}
+function reviewControl(item) {
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Review ' + prediction(item) + ' at ' + time(item.time));
+  for (const [value, label] of [
+    ['', 'Unreviewed'], ['goal', 'Goal'], ['chance', 'Big chance'], ['save', 'Save'],
+    ['near-miss', 'Near miss'], ['other', 'Other moment'], ['false-alarm', 'False alarm'],
+  ]) select.add(new Option(label, value));
+  select.value = item.review || '';
+  select.onchange = () => { item.review = select.value; };
+  return select;
+}
+function sameObservation(previous, current) {
+  if (previous.kind !== current.kind) return false;
+  const originalTime = current.evidence?.keeper?.candidateTime;
+  return Math.abs(previous.time - current.time) < 1 ||
+    (originalTime != null && Math.abs(previous.time - originalTime) < 0.01);
+}
 function render() {
-  $('candidates').replaceChildren();
-  $('count').textContent = moments.length;
-  for (const item of moments) {
-    const li = document.createElement('li'),
-      top = document.createElement('div'),
-      title = document.createElement('b'),
-      stamp = document.createElement('time'),
-      reason = document.createElement('p'),
-      controls = document.createElement('div');
-    title.textContent = ({save:'Possible save','near-miss':'Possible near miss'})[item.outcome] || kinds[item.kind] || item.kind;
-    stamp.textContent = time(item.time);
-    reason.textContent = item.reason;
-    top.append(stamp, title, reason);
+  shortlist = usable() ? buildShortlist(moments, player.duration) : [];
+  const rows = showAll ? moments.map(event => ({ time: event.time, events: [event] })) : shortlist;
+  $('shortMode').textContent = 'Review queue (' + shortlist.length + ')';
+  $('allMode').textContent = 'All suggestions (' + moments.length + ')';
+  $('shortMode').setAttribute('aria-pressed', String(!showAll));
+  $('allMode').setAttribute('aria-pressed', String(showAll));
+  $('resultHint').textContent = showAll
+    ? 'Individual suggestions in match order, including crowd reactions and broadcast replays.'
+    : !shortlist.length && moments.length
+      ? 'No shortlisted clips. Open All suggestions to review lower-confidence leads.'
+      : 'Review in the order shown. Nearby actions can share one clip.';
+  const list = $('candidates');
+  list.replaceChildren();
+  for (const [index, row] of rows.entries()) {
+    const li = document.createElement('li');
+    const info = document.createElement('div');
+    const title = document.createElement('b');
+    const stamp = document.createElement('time');
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    const controls = document.createElement('div');
+    title.textContent = predictionLabels(row.events).join(' · ');
+    stamp.textContent = time(row.time);
+    summary.textContent = row.events.length === 1 ? 'Evidence and review' : 'Evidence and review (' + row.events.length + ')';
+    details.append(summary);
+    for (const item of row.events) {
+      const entry = document.createElement('div');
+      const detail = document.createElement('p');
+      detail.textContent = time(item.time) + ' · ' + item.reason;
+      if (item.evidence?.retrospective) detail.textContent += ' The commentary refers back to an earlier action.';
+      entry.append(detail, reviewControl(item));
+      details.append(entry);
+    }
+    if (!showAll) {
+      const position = document.createElement('span');
+      position.className = 'queuePosition';
+      position.textContent = String(index + 1);
+      info.append(position);
+    }
+    info.append(stamp, title, details);
     controls.className = 'controls';
-    const choice = document.createElement('select');
-    choice.setAttribute('aria-label', 'Review ' + stamp.textContent);
-    for (const [value, label] of [
-      ['', 'Unreviewed'],
-      ['goal', 'Goal'],
-      ['chance', 'Big chance'],
-      ['save', 'Save'],
-      ['near-miss', 'Near miss'],
-      ['other', 'Other moment'],
-      ['false-alarm', 'False alarm'],
-    ])
-      choice.add(new Option(label, value));
-    choice.value = item.review || '';
-    choice.onchange = () => {
-      item.review = choice.value;
-    };
-    controls.append(
-      button('Preview', () => previewClip(item.time)),
-      button('Export MP4', () => void cut(item.time)),
-      choice,
-    );
-    li.append(top, controls);
-    $('candidates').append(li);
+    controls.append(button('Preview', () => previewClip(row.time, row.lead)),
+      button('Export MP4', () => void cut(row.time, row.lead)));
+    const window = clipWindow(row.time, player.duration, { lead: row.lead });
+    li.dataset.start = window.start;
+    li.dataset.end = window.end;
+    li.dataset.anchor = row.time;
+    li.append(info, controls);
+    list.append(li);
   }
   sync();
 }
+$('shortMode').onclick = () => { showAll = false; render(); };
+$('allMode').onclick = () => { showAll = true; render(); };
 function resetScore() {
   calibration = undefined;
   $('scoreHint').textContent =
@@ -204,6 +248,7 @@ function loadFile(next) {
   file = next;
   fileURL = URL.createObjectURL(next);
   moments = [];
+  showAll = false;
   resetScore();
   resetReplay();
   $('manualTime').value = '0';
@@ -271,9 +316,9 @@ $('addManual').onclick = () => {
     status(alertError(e), true);
   }
 };
-async function previewClip(second) {
+async function previewClip(second, lead) {
   try {
-    const w = clipWindow(second, player.duration);
+    const w = clipWindow(second, player.duration, { lead });
     player.currentTime = w.start;
     previewEnd = w.end;
     await player.play();
@@ -312,7 +357,7 @@ $('analyze').onclick = () =>
       throw new Error('Choose a captions file under 10 MB.');
     const captionText = captions ? await captions.text() : '';
     show(0, 'Scanning match audio');
-    const stages = 1 + Number(!!calibration) + Number(!!replayFrame);
+    const stages = 2 + Number(!!calibration) + Number(!!replayFrame);
     let replays = [];
     let audio = [],
       visual = [],
@@ -353,7 +398,7 @@ $('analyze').onclick = () =>
       try {
         replays = await scanReplays(file, replayFrame, {
           signal,
-          onProgress: (p) => show((stages - 1 + p) / stages, 'Checking broadcast replays'),
+          onProgress: (p) => show((1 + Number(!!calibration) + p) / stages, 'Checking broadcast replays'),
         });
       } catch (e) {
         signal.throwIfAborted();
@@ -363,12 +408,28 @@ $('analyze').onclick = () =>
     }
     signal.throwIfAborted();
     const prior = moments;
-    const rebounds = recogniseReboundSaves(parseCaptions(captionText), visual);
+    const cues = parseCaptions(captionText);
+    const rebounds = recogniseReboundSaves(cues, visual);
     const passages = mergeReplayCandidates(audio, replays);
-    moments = mergeReboundSaves(combineCandidates(passages, visual), rebounds);
+    const detected = mergeReboundSaves(combineCandidates(passages, visual), rebounds);
+    show((stages - 1) / stages, 'Checking goalkeeper interventions');
+    let keepers = [];
+    try {
+      keepers = await scanKeeperSaves(file, detected, {
+        cues, duration: player.duration, signal,
+        onProgress: p => show((stages - 1 + p) / stages, 'Checking goalkeeper interventions'),
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      notices.push('Keeper scan: ' + alertError(error));
+    }
+    signal.throwIfAborted();
+    const upgraded = new Set(keepers.map(hit => hit.evidence.keeper.candidateTime));
+    const otherEvents = detected.filter(event => !(event.kind === 'chance' && event.outcome === 'attempt' && upgraded.has(event.time)));
+    moments = markRetrospectiveCalls([...otherEvents, ...keepers], cues);
     for (const row of moments) {
       const old = prior.find(
-        (p) => p.kind === row.kind && Math.abs(p.time - row.time) < 1,
+        (p) => sameObservation(p, row),
       );
       row.review = old?.review || '';
     }
@@ -377,23 +438,25 @@ $('analyze').onclick = () =>
         p.kind === 'manual' ||
         (p.review &&
           !moments.some(
-            (c) => c.kind === p.kind && Math.abs(c.time - p.time) < 1,
+            (c) => sameObservation(p, c),
           )),
     ))
       moments.push(old);
     moments.sort((a, b) => a.time - b.time);
+    showAll = false;
     render();
     const summary = moments.length
-      ? 'Scan complete. Review ' + moments.length + ' moments below.'
+      ? 'Scan complete. ' + shortlist.length + ' clips in your review queue from ' + moments.length + ' suggestions.'
       : 'Scan complete. No candidates were found. Add captions, select the score or mark a moment in the player.';
     status([summary, ...new Set(notices)].join(' '));
   });
-async function cut(second) {
+async function cut(second, lead) {
   return run(async (signal, show) => {
-    const w = clipWindow(second, player.duration);
+    const w = clipWindow(second, player.duration, { lead });
     show(0, 'Encoding MP4');
     const blob = await exportClip(file, {
       time: second,
+      lead,
       duration: player.duration,
       signal,
       onProgress: (p) => show(p, 'Encoding MP4'),
@@ -419,7 +482,8 @@ $('exportManual').onclick = () => {
 };
 $('saveReview').onclick = () => {
   const data = {
-    version: 1,
+    version: 2,
+    shortlist: shortlist.map(row => ({ ...row, labels: predictionLabels(row.events) })),
     sourceFile: file.name,
     duration: player.duration,
     scoreBox: calibration || null,

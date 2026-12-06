@@ -11,7 +11,9 @@ Record a football replay from a browser tab, find moments in the saved match, an
 3. For an existing file, go straight to **Match editor → Open recording**. You can clip a known second immediately, or use **Find moments** to scan the footage.
 4. For goal discovery, pause early in the match with a fixed scoreboard visible. Choose **Select score digits** and draw a tight box around both score digits and a little of their plain background. Exclude the clock and any changing text. The score scan starts at this frame. You can also add local SRT or VTT commentary captions aligned to the recording.
 5. To look for broadcast replays, pause on a full-screen replay transition with the logo clearly visible, use the 0.1-second controls to fine-tune the frame, then choose **Use paused replay graphic**. MOTD looks for pairs of matching transitions across the whole file. This optional scan takes longer.
-6. **Preview** a candidate. **Export MP4** saves the clip in your browser’s download location. The default window starts 18 seconds before the candidate and ends 12 seconds after. At either edge the window shifts to keep 30 seconds. A shorter recording exports at its own length.
+6. Start at the top of **Review queue**. Each row plays one 30-second clip. A row can cover several moments, such as a save followed by a rebound goal. Expand **Evidence and review** to see and label each prediction. **Preview** plays the same window that **Export MP4** saves in your browser’s download location. **All suggestions** opens the full chronological list, including crowd reactions and replay markers.
+
+Individual suggestions normally use 18 seconds of build-up and 12 seconds after the event. The queue adjusts that window when two actions fit together. At the recording boundaries the window shifts to keep 30 seconds. A shorter recording exports at its own length.
 
 Times throughout the editor are elapsed file seconds. Recording clocks include any studio build-up, half-time or breaks that you captured.
 
@@ -22,6 +24,7 @@ Times throughout the editor are elapsed file seconds. Recording clocks include a
 | Score graphic | Compares a cropped picture every six seconds and looks for a new pattern that persists for three readings. Nearby audio or caption evidence is attached to the same candidate. | Requires a visible, stationary graphic. It detects a change in the digits' appearance. It cannot identify the scorer, adjudicate a VAR decision, or follow an overlay that moves. |
 | Tab audio | Decodes the existing audio locally in small chunks and compares short-term energy against the surrounding level. Ranks a bounded set of rises across the recording. | Crowd noise, music and raised commentary can all cause peaks. Quiet goals and important saves can be missed. |
 | Timed captions | Identifies goalkeeper interventions, shots wide or off the woodwork, and unclassified attacking passages in English commentary. It can join a shot and its outcome across adjacent cues. | Requires time-aligned captions. Noisy commentary and incorrect transcripts can miss or misclassify shots. |
+| Keeper and ball motion | Checks short passages identified by commentary for a moving ball converging on the keeper, followed by a block or recovery. The local review records the evidence times. | The visual tracker was tested on wide pitch footage with a fluorescent yellow goalkeeper kit and yellow ball. Camera cuts, occlusion, resolution and different colours can prevent a match. |
 | Replay graphic | Pairs repeated full-screen transitions separated by pitch footage. An explicit call during a replay can corroborate the live passage. Untyped replay suggestions can expose quieter chances. | Broadcasts also replay fouls and routine play. The estimated live time can be late after a long stoppage. |
 | Rebound sequence | Combines a live woodwork call, a subsequent scoreboard change and a keeper intervention confirmed in the following commentary. The save and rebound goal remain separately reviewable. | A second touch can be ambiguous. Check the clip before confirming either action. |
 
@@ -34,10 +37,11 @@ When comparing recogniser revisions, keep the same input and independently verif
 To score a review against an independent reference, make a local JSON array such as `[{"time":1152.3,"label":"Opening goal"}]`. Run this from the repository:
 
 ```sh
+node scripts/evaluate.mjs review.json reference.json --shortlist
 node scripts/evaluate.mjs review.json reference.json score-change
 ```
 
-The optional last argument selects a candidate kind. Omit it to include every clip, including manual marks. The report counts reference actions inside clip windows, clips with no reference inside them, duplicate coverage and missed actions. An elapsed second equal to the end of a clip belongs to the next window. A match with only goals labelled cannot establish whether any extra clips contain worthwhile chances.
+Use `--shortlist` to measure how far down the displayed queue you must watch before every reference action has appeared. A null `clipsToCoverAll` means at least one action was missed. A candidate-kind argument selects that type from the full suggestion list. Omit it to include every clip, including manual marks. The report counts reference actions inside clip windows, clips with no reference inside them, duplicate coverage and missed actions. An elapsed second equal to the end of a clip belongs to the next window. A match with only goals labelled cannot establish whether any extra clips contain worthwhile chances.
 
 ## Generate commentary captions offline
 

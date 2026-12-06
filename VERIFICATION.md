@@ -1,5 +1,20 @@
 # Recognition and clipping verification
 
+## v0.3.0 review workload
+
+The offline editor was rerun on the full two-hour development recording with the same captions, score crop and single replay graphic as the v0.2.0 run. Neither the reference list nor its timestamps were inputs to the scan, grouping or ranking. An independent comparison scored the queue in the order shown in the UI.
+
+| Measure | v0.2.0 default list | v0.3.0 default queue |
+| --- | ---: | ---: |
+| Clips presented | 66 | 15 |
+| Clips watched to see all 14 reference actions | 61 | 14 |
+| Viewing time to that point at normal speed | 30 min 30 sec | 7 min |
+| Actions with the correct event type | 12/14 | 14/14 |
+
+The 14 references comprise three goals, nine saves and two near misses. Thirteen different 30-second videos cover those 14 actions because a save off the post and the ensuing rebound goal share a clip. The queue also contains two verified off-list attacks. One ranks ninth and the other fifteenth. Another known off-list shot remains in the full 67-suggestion list. The rank of the final benchmark action can only be determined after comparison with the independently marked reference.
+
+The visual check found two additional save labels across 17 commentary-led windows. In one, the approaching ball disappeared as the keeper lowered in front of the goal. In the other, the trajectory approached the keeper, the ball was briefly obscured, and a small ball-shaped region was tracked again nearby. The estimated intervention times differed from the independently checked action times by 0.04 and 0.44 seconds. Nine additional comparison windows produced no visual save label. The visual rule was developed on this recording and requires compatible pitch views and colours.
+
 ## v0.2.0 save and near-miss benchmark
 
 A two-hour replay had three listed goals and nine listed saves. Two additional near misses were verified from live footage and replays. The recording’s audio was transcribed locally with Whisper large-v3-turbo. Repetitive sections were transcribed again in short windows using the audio and a second English model. Neither step received the event list. The same aligned English captions and score-digit crop were used for the two version comparisons below. The optional replay scan used one full-screen replay graphic selected from the recording. Each version generated candidates across the whole file before they were compared with the reference times.

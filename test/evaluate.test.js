@@ -99,3 +99,12 @@ test('CLI reads local JSON and reports malformed input and arguments', async () 
     await rm(dir, { recursive: true });
   }
 });
+
+test('shortlist coverage uses the actual displayed order and counts combined actions once', () => {
+  const shortlist = [review.events[2], review.events[0], review.events[1]];
+  const report = evaluate({ ...review, shortlist }, reference.slice(0, 2), '--shortlist');
+  assert.equal(report.totalCandidates, 3);
+  assert.equal(report.clipsToCoverAll, 2);
+  assert.equal(evaluate({ ...review, shortlist }, reference, '--shortlist').clipsToCoverAll, null);
+  assert.throws(() => evaluate(review, reference, '--shortlist'), /no exported shortlist/);
+});

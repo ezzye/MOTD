@@ -4,7 +4,20 @@
 
 Two methods came from Same End Mk2's live goal detection, after a comparison of the two tools on the two development recordings: its ribbon finder (to locate the scoreboard without a drawn box), and its rule that a goal needs a change of score. Two phrasings a smaller speech recogniser produces were added to the save rules ("save by" after a shot, "straight forward for").
 
-Both full recordings were scanned in headless Chrome for Testing 158 on Linux, offline, from the built `MOTD.html`, with the same captions and replay graphic as the v0.5.0 runs. v0.5.0 was rebuilt from its tag (byte-identical to the released file) and run in the same environment with its drawn score box. v0.6.0 was given no score box. Scoring is the v0.5.0 rule: the reference action is inside the clip and within 12 seconds of a prediction of the same type, one prediction per action.
+### Original recordings on Mac
+
+Both versions ran in offline desktop Chrome 158 on the Mac with the same original full recordings, timed captions, and replay graphic selections. The v0.5.0 runs used drawn score boxes. The v0.6.0 runs found their boxes without manual selection. Review queues were saved before scoring. A prediction matches when the reference action falls inside the clip and within 12 seconds of a separately predicted action of the same type.
+
+| Recording | Goals | Saves | Near misses | Queue | Clips to see all | Definite Goal labels with no goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Three-goal | 3/3 in both | 9/9 in both | 2/2 in both | 15 in both | 14 in both | 0 in both |
+| Five-goal | 5/5 in both | 5/5 in both | 1/1 in both | 20 in both | 10 in both | 2 → 1 |
+
+All eight score changes were detected at the same times in both versions. Automatic tracking started at 3 min 50 s in the three-goal recording and 37 min 41 s in the five-goal recording. Both independently timed double saves were retained. The pre-match call became a **Possible goal**. A half-time replay still produced a definite **Goal** label. Both scans made zero network requests and exported a 30-second H.264/AAC clip with sound. Save HTML, reopening the saved app, and the share-download fallback passed offline. These two development recordings used light score ribbons. Accuracy on a new broadcast remains unmeasured.
+
+### Earlier comparison on Linux
+
+Both recordings were scanned in headless Chrome for Testing 158 on Linux, offline, from the built `MOTD.html`, with the same captions and replay graphic as the v0.5.0 runs. v0.5.0 was rebuilt from its tag (byte-identical to the released file) and run in the same environment with its drawn score box. v0.6.0 was given no score box. Scoring is the v0.5.0 rule: the reference action is inside the clip and within 12 seconds of a prediction of the same type, one prediction per action.
 
 | Recording | Version | Score box | Score changes | Goals | Saves | Near misses | Queue | Clips to see all | Clips labelled Goal with no goal |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -15,7 +28,7 @@ Both full recordings were scanned in headless Chrome for Testing 158 on Linux, o
 
 On the three-goal recording the automatic box gave the same three score changes at the same times as the drawn one. The search fixed on the scoreboard at 3 min 49 s; the box had been drawn at 10 min. On the five-goal recording it fixed on it at 37 min 40 s, the drawn box being at 38 min, and gave the same four changes.
 
-The copies scanned here differ from those scanned for v0.5.0 on the Mac. The three-goal recording was cut into parts and joined again. The five-goal recording was joined from six saved sections whose picture is 628 lines high where the original is 720, and its sound could not be decoded by this browser, so that run used captions and picture only. That is why v0.5.0 here shows 16 and 20 clips with all actions seen by clip 15, and four score changes on the five-goal recording, where its Mac run showed 15 and 20 clips, clips 14 and 10, and five changes. The comparison in the table is between the two versions on identical input. v0.6.0 has not been run on the Mac or on the original files.
+The copies scanned here differ from those scanned for v0.5.0 on the Mac. The three-goal recording was cut into parts and joined again. The five-goal recording was joined from six saved sections whose picture is 628 lines high where the original is 720, and its sound could not be decoded by this browser, so that run used captions and picture only. That is why v0.5.0 here shows 16 and 20 clips with all actions seen by clip 15, and four score changes on the five-goal recording, where its Mac run showed 15 and 20 clips, clips 14 and 10, and five changes. The comparison in the table is between the two versions on identical input.
 
 The clip no longer labelled Goal is a line of pre-match talk, before the scoreboard first appears; it is now **Possible goal**. The one that remains is a replay discussed at half-time, when the scoreboard is off screen: the samples cannot tell an absent scoreboard from one the tracker has lost, so the call stands. A first version of the rule also demoted calls made while the scoreboard was off screen. On this copy the tracker loses the graphic for the last part of the match, and that version turned the fifth goal into a possible goal. It was withdrawn before release.
 

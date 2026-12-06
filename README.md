@@ -1,27 +1,46 @@
 # MOTD — Moments of the Day
 
-Record a football replay from a browser tab, find moments in the saved match, and export 30-second MP4 clips with sound. MOTD runs locally in desktop Chrome. It is a standalone project for testing recognition and clipping before adopting those components in Same End Mk2.
+Turn a football recording into 30-second clips and a match supercut with sound. MOTD can record a replay tab, suggest where goals, saves and near misses happened, and let you choose the moments you want to keep. It runs offline in desktop Chrome once downloaded. No account or API key is needed.
 
-**[Download MOTD.html](https://github.com/ezzye/MOTD/releases/latest/download/MOTD.html)** and open it in Chrome. The downloaded app works offline. The video, captions, scoreboard selection, clips and review decisions stay on your computer. To share the app itself, attach the HTML file.
+**[Download MOTD 0.7.0 for desktop Chrome](https://github.com/ezzye/MOTD/releases/download/v0.7.0/MOTD.html)**
 
-## Record and clip
+## Watch MOTD in 43 seconds
 
-1. Open **Tab recorder** and choose an MP4 file on a drive with space for the match. Start your replay in another Chrome tab.
-2. Press **Record replay tab**, select the tab, and enable **Share tab audio**. Check that you see the match and the sound meter moves. Keep both tabs open. Press **Stop & save MP4** to finish and open the recording in the editor. Playback or capture restrictions on the replay service can affect the output.
-3. For an existing file, go straight to **Match editor → Open recording**. You can clip a known second immediately, or use **Find moments** to scan the footage.
-4. **Find moments** looks for a scoreboard near the edges of the picture and tracks the score from an early sampled frame where it found the graphic. The hint beside **Scoreboard** says when it was found. If it finds none, or picks the wrong graphic, pause early in the match with the scoreboard clearly visible, choose **Select score digits** and draw a tight box around both score digits and a little of their plain background. Exclude the clock and any changing text. A drawn box always takes precedence, and goal tracking starts at its frame. MOTD also checks for the graphic elsewhere in the recording to help rank live commentary. You can also add local SRT or VTT commentary captions aligned to the recording.
-5. To look for broadcast replays, pause on a full-screen replay transition with the logo clearly visible, use the 0.1-second controls to fine-tune the frame, then choose **Use paused replay graphic**. MOTD looks for pairs of matching transitions across the whole file. This optional scan takes longer.
-6. Start at the top of **Review queue**. Each automatically shortlisted clip shows its primary prediction, **Goal**, **Save** or **Near miss**, and any other supported types in action order. An uncertain label appears as **Possible goal**, **Possible save** or **Possible near miss**. A row can cover several moments, such as a save followed by a rebound goal. A **Double save** has two separately timed stops in the same passage. Expand **Evidence and review** to inspect and label the observations. **Preview** plays the same 30-second window that **Export MP4** saves, with the primary prediction in the filename. **All suggestions** opens the full chronological list, including crowd reactions and replay markers.
+https://github.com/user-attachments/assets/8662a54a-a8ed-4603-b146-ec3b7b978939
 
-Individual suggestions normally use 18 seconds of build-up and 12 seconds after the event. The queue adjusts that window when two actions fit together. At the recording boundaries the window shifts to keep 30 seconds. A shorter recording exports at its own length.
+Turn on sound for the narration. [Open or download the 43-second demo MP4](docs/media/motd-in-43-seconds.mp4)
 
-### Make a match supercut
+Music by Young Gee. [Listen to “On a Train Back to Boston” on SoundCloud](https://soundcloud.com/ezzye-1/on-a-train-back-to-boston).
 
-Tick **In supercut** beside the clips you want, or give a moment an accepted review label. **False alarm** removes that observation from the selection. **Select review queue** includes the queue in one step; **Clear selection** starts again. You can also select lower-confidence clips in **All suggestions**. The summary shows the resulting length. Each selection keeps the window shown in that view.
+## Get your first clips
 
-**Preview** opens a player directly under the selected row, inside the ordinary page. **Preview supercut** builds one continuous video with sound and plays it in the supercut section. **Export supercut MP4** downloads that same H.264/AAC movie. Clips run in source chronology, regardless of queue rank or selection order. Overlapping and adjoining windows are merged so the same footage is never repeated. Encoding happens locally and can be cancelled. The app keeps only the latest completed supercut in memory for preview and export; changing the recording clears it. Review JSON version 5 includes the selected windows and per-observation selections.
+1. **Open MOTD in desktop Chrome.** Open the downloaded `MOTD.html`. Start with a short recording you have permission to use so you can try the full workflow before processing a match.
+2. **Open a recording or capture a replay.** If you already have a video, choose **Match editor** → **Open recording** and select it. To capture a browser replay, open it in another Chrome tab. In MOTD, choose **Tab recorder** → **Choose MP4 file…** and pick somewhere with space for the recording. Choose **Record replay tab**, select the replay tab in Chrome’s picker and turn on **Share tab audio**. Check the picture and **Tab sound** meter, then keep both tabs open while recording. **Stop & save MP4** saves the match and opens it in the editor. Some replay services restrict tab capture.
+3. **Find moments.** In **Match editor** choose **Find moments**. MOTD uses the recording’s audio and looks for a scoreboard. If MOTD picks the wrong graphic or misses a visible scoreboard, pause early with both scores visible, choose **Select score digits**, draw a tight box around both scores and a little plain background, then choose **Use score box** and run **Find moments** again. Keep the clock and team names outside the box.
+4. **Review and export.** Start at the top of **Review queue**. Select **Preview** on a row to check the 30-second window in the page, then **Export MP4** to save it with sound. Open **Evidence and review** to confirm or correct the suggested label. **All suggestions** shows the full list in recording order. Predictions can miss or mislabel plays, so check the picture and sound before you keep a clip.
+5. **Add a missed play.** Pause on the action and select **Use player time** → **Mark moment**, or enter the elapsed file time under **Second**. You can also choose **Export MP4** under **Clip a known moment** to save the window directly. Times follow the recording, including any studio build-up or half-time footage.
 
-Times throughout the editor are elapsed file seconds. Recording clocks include any studio build-up, half-time or breaks that you captured.
+Most individual clips contain 18 seconds before the action and 12 seconds after it. MOTD may adjust the window to fit nearby actions or the start or end of the file.
+
+### Add commentary or replay cues
+
+- If you have timed English captions, choose an `.srt` or `.vtt` file under **Commentary captions** before running **Find moments**. The timestamps need to match the video’s playback clock. Captions help MOTD suggest saves and near misses. You can also generate them on your computer with the [separate Whisper command](#generate-commentary-captions-offline). The browser editor imports the caption file.
+- To look for broadcast replay passages, pause on the full-screen transition graphic. Use **−0.1 s** or **+0.1 s** to find a clear frame, choose **Use paused replay graphic**, and run **Find moments**. This optional scan takes longer.
+
+## Make a match supercut
+
+1. Tick **In supercut** beside the clips you want in **Review queue** or **All suggestions**. Labelling a play **Goal**, **Save**, **Near miss**, **Big chance** or **Other moment** also selects that observation. **False alarm** deselects it.
+2. Use **Select review queue** to include the queue’s clips, skipping observations marked **False alarm**. Use **Clear selection** to start again. The summary shows the resulting running time.
+3. Choose **Preview supercut** to build and play the continuous cut with sound in the page. Choose **Export supercut MP4** to download it as H.264 video with AAC audio. Windows play in match order. MOTD joins overlapping or adjoining windows so each passage plays once.
+
+Supercut encoding runs locally and can be cancelled. Save the MP4 and use **Save review JSON** if you want a record of your selections and labels before switching recordings or closing the app.
+
+## Put it to work
+
+- **Match host.** After a replay, check the goals, keep the save and near miss that tell the story of the match, and export a recap for the people you watch with.
+- **Coach or team analyst.** From club-owned footage, mark a chance the team built well and the defensive sequence that led to a shot. Preview the build-up before you export a short reel for a team review. Keep the review JSON with your notes if you need the elapsed file times later.
+
+Use footage you have permission to record and share. MOTD keeps the recording, captions, clips and review on your computer. To give someone the tool, choose **Share app file** or attach `MOTD.html` to a private message. **Save HTML** saves a clean copy of the app. Share exported footage through a private channel with people you have permission to share it with.
 
 ## What gets recognised
 
@@ -53,7 +72,7 @@ Use `--shortlist` to measure how far down the displayed queue you must watch bef
 
 ## Generate commentary captions offline
 
-Install `ffmpeg` and `whisper-cli`, and supply a local Whisper model compatible with `whisper-cli`. Run the command from this repository with the original recording and a new output stem in an existing directory.
+Use this optional terminal step if you need to create captions from the English commentary in your recording. Set up Node.js 22 or newer and npm, install `ffmpeg` and `whisper-cli`, and supply a compatible local Whisper model. Run the command from the repository with the original recording and a new output stem in an existing directory.
 
 ```sh
 npm run captions -- "recording.mp4" "models/ggml-small.en.bin" "captions/recording"
@@ -62,6 +81,8 @@ npm run captions -- "recording.mp4" "models/ggml-small.en.bin" "captions/recordi
 The helper generates English `.srt` and `.vtt` files on the recording's playback clock. Add either file to MOTD's match editor alongside that recording. Append `--cpu` if GPU acceleration is unavailable. The helper keeps media on your computer and leaves existing caption files intact. Review automatic captions for mistakes, especially player names and calls over crowd noise.
 
 ## Development
+
+MOTD is a standalone project for testing football recognition and clipping before adopting components in Same End Mk2.
 
 Use Node.js 22 or newer and npm.
 

@@ -7,7 +7,7 @@ import { scanKeeperSaves } from './keeper.js';
 import { MatchCapture } from './recorder.js';
 import { recogniseReboundSaves, mergeReboundSaves } from './rebounds.js';
 import { analyzeMatch, parseCaptions } from './recognition.js';
-import { clipWindow, exportClip } from './clips.js';
+import { clipWindow, exportClip, supercutWindows, exportSupercut } from './clips.js';
 import { scanScoreboard, combineCandidates, findScoreBox } from './scoreboard.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +27,55 @@ let file,
   capture,
   capturePhase = 'idle';
 let selection, pointer, cropFrame;
+let inlineVideo, supercutCache;
+function stopInline() {
+  inlineVideo?.pause();
+  inlineVideo?.parentElement.remove();
+  inlineVideo = null;
+}
+function showInline(container, url, windows, label) {
+  stopInline();
+  player.pause();
+  previewEnd = null;
+  const panel = document.createElement('div');
+  panel.className = 'inlinePreview';
+  const caption = document.createElement('p');
+  caption.textContent = label;
+  const video = document.createElement('video');
+  inlineVideo = video;
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = 'metadata';
+  video.setAttribute('aria-label', label);
+  let index = 0;
+  video.onloadedmetadata = () => { video.currentTime = windows[0].start; void video.play().catch(e => status(alertError(e), true)); };
+  video.ontimeupdate = () => {
+    if (video.currentTime >= windows[index].end) {
+      if (++index < windows.length) video.currentTime = windows[index].start;
+      else { video.pause(); index = 0; video.currentTime = windows[0].start; }
+    }
+  };
+  panel.append(caption, video, button('Close preview', stopInline));
+  container.hidden = false;
+  container.append(panel);
+  video.src = url;
+  panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function selectedWindows() {
+  if (!usable()) return [];
+  const windows = moments.filter(event => event.includeInSupercut)
+    .map(event => event.supercutClip || suggestionRow(event).clip);
+  return supercutWindows(windows, player.duration);
+}
+function syncSupercut() {
+  const windows = selectedWindows();
+  const seconds = windows.reduce((sum, w) => sum + w.end - w.start, 0);
+  $('supercutSummary').textContent = windows.length
+    ? windows.length + ' continuous passage' + (windows.length === 1 ? '' : 's') + ' · ' + seconds.toFixed(1) + ' seconds · chronological, no repeated overlap.'
+    : 'No clips selected.';
+  for (const id of ['previewSupercut', 'exportSupercut']) $(id).disabled = !!task || busyCapture() || !windows.length;
+  for (const id of ['selectQueue', 'clearSelection']) $(id).disabled = !!task || busyCapture() || !moments.length;
+}
 const kinds = {
   crowd: 'Crowd reaction',
   'possible-goal': 'Possible goal',
@@ -103,8 +152,9 @@ function sync() {
   $('bar').hidden = !task;
   $('clearScore').hidden = !calibration;
   $('clearReplay').hidden = !replayFrame;
-  for (const el of $('candidates').querySelectorAll('select,button'))
+  for (const el of $('candidates').querySelectorAll('select,button,input'))
     el.disabled = !ready;
+  syncSupercut();
   const canRecord =
     !!window.showSaveFilePicker &&
     !!navigator.mediaDevices?.getDisplayMedia &&
@@ -141,7 +191,7 @@ function typeName(row, type) {
   }
   return clipTypeNames[type];
 }
-function reviewControl(item) {
+function reviewControl(item, row) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Review ' + prediction(item) + ' at ' + time(item.time));
   for (const [value, label] of [
@@ -149,7 +199,12 @@ function reviewControl(item) {
     ['near-miss', 'Near miss'], ['other', 'Other moment'], ['false-alarm', 'False alarm'],
   ]) select.add(new Option(label, value));
   select.value = item.review || '';
-  select.onchange = () => { item.review = select.value; };
+  select.onchange = () => {
+    item.review = select.value;
+    item.includeInSupercut = !!select.value && select.value !== 'false-alarm';
+    item.supercutClip = { ...row.clip };
+    render();
+  };
   return select;
 }
 function sameObservation(previous, current) {
@@ -162,6 +217,7 @@ function sameObservation(previous, current) {
     (originalTime != null && Math.abs(previous.time - originalTime) < 0.01);
 }
 function render() {
+  stopInline();
   shortlist = usable() ? buildShortlist(moments, player.duration) : [];
   const rows = showAll && usable() ? moments.map(suggestionRow) : shortlist;
   $('shortMode').textContent = 'Review queue (' + shortlist.length + ')';
@@ -202,7 +258,7 @@ function render() {
       if (item.evidence?.retrospective) detail.textContent += ' The commentary refers back to an earlier action.';
       if (item.evidence?.speculative) detail.textContent += ' The commentator is anticipating a possible outcome.';
       if (item.evidence?.scoreGraphicNearby === false) detail.textContent += ' The score graphic was absent around this call.';
-      entry.append(detail, reviewControl(item));
+      entry.append(detail, reviewControl(item, row));
       details.append(entry);
     }
     if (!showAll) {
@@ -220,7 +276,20 @@ function render() {
     }
     info.append(details);
     controls.className = 'controls';
-    controls.append(button('Preview', () => previewClip(row.time, row.lead)),
+    const choose = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = row.events.some(event => event.includeInSupercut);
+    checkbox.setAttribute('aria-label', 'Include clip at ' + time(row.time) + ' in supercut');
+    checkbox.onchange = () => {
+      for (const event of row.events) {
+        event.includeInSupercut = checkbox.checked;
+        event.supercutClip = { ...row.clip };
+      }
+      render();
+    };
+    choose.append(checkbox, 'In supercut');
+    controls.append(choose, button('Preview', () => previewClip(row.time, row.lead, li)),
       button('Export MP4', () => void cut(row.time, row.lead, row)));
     li.dataset.start = row.clip.start;
     li.dataset.end = row.clip.end;
@@ -275,6 +344,9 @@ for (const [id, delta] of [['replayBack', -0.1], ['replayForward', 0.1]]) {
 }
 function loadFile(next) {
   if (!next) return;
+  stopInline();
+  if (supercutCache) URL.revokeObjectURL(supercutCache.url);
+  supercutCache = undefined;
   player.pause();
   previewEnd = null;
   player.removeAttribute('src');
@@ -350,12 +422,10 @@ $('addManual').onclick = () => {
     status(alertError(e), true);
   }
 };
-async function previewClip(second, lead) {
+async function previewClip(second, lead, container) {
   try {
     const w = clipWindow(second, player.duration, { lead });
-    player.currentTime = w.start;
-    previewEnd = w.end;
-    await player.play();
+    showInline(container, fileURL, [w], 'Clip preview · ' + time(w.start) + ' – ' + time(w.end));
     status('Previewing ' + time(w.start) + ' – ' + time(w.end) + '.');
   } catch (e) {
     status(alertError(e), true);
@@ -366,6 +436,7 @@ async function run(action) {
   task = new AbortController();
   previewEnd = null;
   player.pause();
+  stopInline();
   $('bar').value = 0;
   sync();
   const progress = (value, label) => {
@@ -535,9 +606,40 @@ $('exportManual').onclick = () => {
     status(alertError(e), true);
   }
 };
+$('selectQueue').onclick = () => {
+  for (const row of shortlist) for (const event of row.events) {
+    event.includeInSupercut = event.review !== 'false-alarm';
+    event.supercutClip = { ...row.clip };
+  }
+  render();
+};
+$('clearSelection').onclick = () => { for (const event of moments) event.includeInSupercut = false; render(); };
+async function makeSupercut(preview) {
+  return run(async (signal, show) => {
+    const windows = selectedWindows();
+    const key = JSON.stringify(windows);
+    if (!supercutCache || supercutCache.key !== key) {
+      show(0, 'Encoding supercut with sound');
+      const blob = await exportSupercut(file, {
+        windows, duration: player.duration, signal,
+        onProgress: p => show(p, 'Encoding supercut with sound'),
+      });
+      signal.throwIfAborted();
+      if (supercutCache) URL.revokeObjectURL(supercutCache.url);
+      supercutCache = { key, blob, url: URL.createObjectURL(blob) };
+    }
+    const seconds = windows.reduce((sum, w) => sum + w.end - w.start, 0);
+    if (preview) showInline($('supercutPreview'), supercutCache.url, [{ start: 0, end: seconds }], 'Match supercut preview · ' + seconds.toFixed(1) + ' seconds');
+    else download(supercutCache.blob, file.name.replace(/\.[^.]+$/, '') + ' supercut.mp4');
+    status((preview ? 'Previewing' : 'Exported') + ' supercut · ' + seconds.toFixed(1) + ' seconds with sound.');
+  });
+}
+$('previewSupercut').onclick = () => void makeSupercut(true);
+$('exportSupercut').onclick = () => void makeSupercut(false);
 $('saveReview').onclick = () => {
   const data = {
-    version: 4,
+    version: 5,
+    supercut: { windows: selectedWindows(), order: 'chronological', overlappingFootage: 'once' },
     shortlist: shortlist.map(row => ({ ...row, labels: predictionLabels(row.events) })),
     sourceFile: file.name,
     duration: player.duration,

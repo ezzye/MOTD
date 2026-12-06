@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clipWindow, exportClip } from '../src/clips.js';
+import { clipWindow, exportClip, supercutWindows, exportSupercut } from '../src/clips.js';
 
 test('keeps 18 seconds before and 12 seconds after an interior moment', () => {
   assert.deepEqual(clipWindow(52.5, 100), { start: 34.5, end: 64.5 });
@@ -39,4 +39,20 @@ test('rejects empty file selections before checking browser support', async () =
 test('preserves an abort reason before doing any work', async () => {
   const reason = new DOMException('Cancelled by the user', 'AbortError');
   await assert.rejects(exportClip(null, { signal: AbortSignal.abort(reason) }), error => error === reason);
+});
+
+test('supercut sorts footage and unions overlap, containment and touching boundaries', () => {
+  const windows = [{ start: 70, end: 100 }, { start: 10, end: 40 }, { start: 25, end: 55 },
+    { start: 12, end: 20 }, { start: 55, end: 60 }];
+  assert.deepEqual(supercutWindows(windows, 100), [{ start: 10, end: 60 }, { start: 70, end: 100 }]);
+  assert.equal(windows[0].start, 70, 'keeps caller windows unchanged');
+});
+
+test('supercut rejects invalid footage and empty selections', async () => {
+  for (const window of [{ start: -1, end: 10 }, { start: 5, end: 5 }, { start: 0, end: Infinity }, { start: 0, end: 101 }])
+    assert.throws(() => supercutWindows([window], 100), /inside the recording/);
+  assert.deepEqual(supercutWindows([], 100), []);
+  await assert.rejects(exportSupercut(new Blob(['test']), { windows: [], duration: 100 }), /Select at least one/);
+  const reason = new DOMException('Cancelled by the user', 'AbortError');
+  await assert.rejects(exportSupercut(null, { signal: AbortSignal.abort(reason) }), e => e === reason);
 });

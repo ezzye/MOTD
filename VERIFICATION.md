@@ -1,5 +1,16 @@
 # Recognition and clipping verification
 
+## v0.7.0 continuous supercuts and inline preview
+
+The standalone offline HTML was exercised in desktop Chrome using ordinary file selection, manual marks, review acceptance, clip checkboxes, Preview and Export controls. A generated 120-second H.264/AAC recording supplied three selected windows in a different selection order from their source chronology. Two windows overlapped. The exported supercut contained two chronological passages, with the overlap appearing once: 75.000 seconds of H.264 video and 75.000 seconds of AAC audio, both starting at zero. Sampled output frames matched the expected source passages across the join.
+
+A separate check opened the original private two-hour Chelsea recording and marked three previously reviewed anchors (1174, 6326 and 6658 seconds) through the normal editor controls. This was an export check, not a new recognition scan. The resulting three-window supercut contained 90.000 seconds of 1280×670 H.264 picture and 90.000 seconds of non-silent AAC sound. Frame comparisons at the start, each join and later points matched the requested source footage within one source frame. Private recordings, exported movies and reviews were kept outside the public repository.
+
+Both individual Preview and the completed supercut played in a video element inside the existing page, with `playsinline`, without opening a second tab or entering fullscreen. The existing individual MP4 export also completed. Cancellation restored the controls and a retry completed. Save HTML and Share app file's download fallback produced clean files that reopened offline without the selected recording or review. The browser checks observed no remote requests or page errors; the 375-pixel layout did not overflow horizontally. The native OS share sheet and physical-device playback were not tested. Automated playback was muted by the browser test runner, so audible listening remains an owner check.
+
+The 86-test suite passes, including chronological ordering, overlap and containment unions, adjacent windows, invalid windows and empty selections. Encoding uses one video encoder and one audio encoder across the selected passages and holds the resulting MP4 in memory. Full-match supercuts with very many selected passages and exceptionally large output files have not been measured.
+
+
 ## v0.6.0 automatic scoreboard and unsupported goal calls
 
 Two methods came from Same End Mk2's live goal detection, after a comparison of the two tools on the two development recordings: its ribbon finder (to locate the scoreboard without a drawn box), and its rule that a goal needs a change of score. Two phrasings a smaller speech recogniser produces were added to the save rules ("save by" after a shot, "straight forward for").

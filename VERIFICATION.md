@@ -1,5 +1,41 @@
 # Recognition and clipping verification
 
+## v0.6.0 automatic scoreboard and unsupported goal calls
+
+Two methods came from Same End Mk2's live goal detection, after a comparison of the two tools on the two development recordings: its ribbon finder (to locate the scoreboard without a drawn box), and its rule that a goal needs a change of score. Two phrasings a smaller speech recogniser produces were added to the save rules ("save by" after a shot, "straight forward for").
+
+### Original recordings on Mac
+
+Both versions ran in offline desktop Chrome 158 on the Mac with the same original full recordings, timed captions, and replay graphic selections. The v0.5.0 runs used drawn score boxes. The v0.6.0 runs found their boxes without manual selection. Review queues were saved before scoring. A prediction matches when the reference action falls inside the clip and within 12 seconds of a separately predicted action of the same type.
+
+| Recording | Goals | Saves | Near misses | Queue | Clips to see all | Definite Goal labels with no goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Three-goal | 3/3 in both | 9/9 in both | 2/2 in both | 15 in both | 14 in both | 0 in both |
+| Five-goal | 5/5 in both | 5/5 in both | 1/1 in both | 20 in both | 10 in both | 2 → 1 |
+
+All eight score changes were detected at the same times in both versions. Automatic tracking started at 3 min 50 s in the three-goal recording and 37 min 41 s in the five-goal recording. Both independently timed double saves were retained. The pre-match call became a **Possible goal**. A half-time replay still produced a definite **Goal** label. Both scans made zero network requests and exported a 30-second H.264/AAC clip with sound. Save HTML, reopening the saved app, and the share-download fallback passed offline. These two development recordings used light score ribbons. Accuracy on a new broadcast remains unmeasured.
+
+### Earlier comparison on Linux
+
+Both recordings were scanned in headless Chrome for Testing 158 on Linux, offline, from the built `MOTD.html`, with the same captions and replay graphic as the v0.5.0 runs. v0.5.0 was rebuilt from its tag (byte-identical to the released file) and run in the same environment with its drawn score box. v0.6.0 was given no score box. Scoring is the v0.5.0 rule: the reference action is inside the clip and within 12 seconds of a prediction of the same type, one prediction per action.
+
+| Recording | Version | Score box | Score changes | Goals | Saves | Near misses | Queue | Clips to see all | Clips labelled Goal with no goal |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Three-goal | v0.5.0 | drawn | 3 | 3/3 | 9/9 | 2/2 | 16 | 15 | 0 |
+| Three-goal | v0.6.0 | found automatically | 3 | 3/3 | 9/9 | 2/2 | 16 | 15 | 0 |
+| Five-goal | v0.5.0 | drawn | 4 | 5/5 | 5/5 | 1/1 | 20 | 15 | 2 |
+| Five-goal | v0.6.0 | found automatically | 4 | 5/5 | 5/5 | 1/1 | 20 | 15 | 1 |
+
+On the three-goal recording the automatic box gave the same three score changes at the same times as the drawn one. The search fixed on the scoreboard at 3 min 49 s; the box had been drawn at 10 min. On the five-goal recording it fixed on it at 37 min 40 s, the drawn box being at 38 min, and gave the same four changes.
+
+The copies scanned here differ from those scanned for v0.5.0 on the Mac. The three-goal recording was cut into parts and joined again. The five-goal recording was joined from six saved sections whose picture is 628 lines high where the original is 720, and its sound could not be decoded by this browser, so that run used captions and picture only. That is why v0.5.0 here shows 16 and 20 clips with all actions seen by clip 15, and four score changes on the five-goal recording, where its Mac run showed 15 and 20 clips, clips 14 and 10, and five changes. The comparison in the table is between the two versions on identical input.
+
+The clip no longer labelled Goal is a line of pre-match talk, before the scoreboard first appears; it is now **Possible goal**. The one that remains is a replay discussed at half-time, when the scoreboard is off screen: the samples cannot tell an absent scoreboard from one the tracker has lost, so the call stands. A first version of the rule also demoted calls made while the scoreboard was off screen. On this copy the tracker loses the graphic for the last part of the match, and that version turned the fifth goal into a possible goal. It was withdrawn before release.
+
+A third method was tried and left out. Same End's crowd-bed measure (the crowd heard in the pauses of the commentary) replaced the simple rises as the source of crowd suggestions. Scanning the three-goal recording with no captions, v0.5.0 offered 21 suggestions holding 5 of the 14 reference actions; with the crowd bed at the same limit it was 20 holding 5, and with the limit raised to 40 it was 37 holding 7. That is no better per clip, so the sound scan is unchanged.
+
+The automatic search expects dark lettering on a light ribbon with single-digit totals and names either side. Synthetic tests cover the top and bottom bands, both sides, a plain picture, a light panel without lettering, a line of lettering, and a board that moves at half-time. Both recordings have light ribbons. A dark scoreboard, one with the clock between the totals, or one at a side has not been tried on real footage. These are the two development recordings; accuracy on an unseen broadcast remains unmeasured.
+
 ## v0.5.0 goal tracking and close chances
 
 Two full development recordings were scanned in the offline desktop editor. Each used its existing English captions, an early score-digit selection and its original replay graphic. Synthetic tests exercise score graphic movement and resizing, cropped image edges, absent graphics, close-range finishes, repeated keeper commentary, separate keeper contacts and saves onto the post. The dedicated score tracker found five score changes in one full recording and three in the other. Each of the eight corresponding goals fell within its 30-second window. The largest difference between the estimated goal time and the previously checked action time was six seconds.

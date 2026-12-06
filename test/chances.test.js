@@ -57,3 +57,11 @@ test('recognises a tip away and avoids match summaries, hypothetical chances and
     assert.equal(calls(body).length,0,body);
   }
 });
+
+test('recognises a save as smaller speech recognisers write it', async () => {
+  const { commentaryChance } = await import('../src/chances.js');
+  const cue = body => ({ start: 10, end: 14, body });
+  assert.equal(commentaryChance(cue('Marwick shoots, save by Halloran.'))?.outcome, 'save');
+  assert.equal(commentaryChance(cue('It was deflected and that made it straight forward for Halloran.'))?.outcome, 'save');
+  assert.equal(commentaryChance(cue('A simple save by the bank on the mortgage.')), undefined, 'no shot, no save');
+});

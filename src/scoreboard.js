@@ -3,6 +3,7 @@
 import { BlobSource, Input, MP4, QTFF, MATROSKA, WEBM, CanvasSink } from 'mediabunny';
 
 import { createGraphicReader, trackGraphicScore } from './score-graphic.js';
+import { chooseScoreBox, scoreboardsIn } from './auto-score.js';
 
 const WIDTH = 80;
 const HEIGHT = 32;
@@ -139,6 +140,60 @@ function graphicWindow(picture, selection) {
       return frame;
     },
   };
+}
+
+// Look for the scoreboard without a drawn box: sixty frames across the recording, then a closer look for the
+// first frame that shows it in the chosen place. Resolves to a calibration, or undefined when no place is
+// seen often enough.
+export async function findScoreBox(file, { signal, onProgress = () => {} } = {}) {
+  const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, MATROSKA, WEBM] });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track || !(await track.canDecode())) return;
+    const duration = await track.computeDuration();
+    const sink = new CanvasSink(track, { poolSize: 1 });
+    const work = document.createElement('canvas');
+    const context = work.getContext('2d', { willReadFrequently: true });
+    let picture;
+    const look = (frame) => {
+      const source = frame.canvas;
+      const scale = Math.min(1, 1280 / source.width);
+      work.width = Math.round(source.width * scale);
+      work.height = Math.round(source.height * scale);
+      context.drawImage(source, 0, 0, work.width, work.height);
+      picture = { width: work.width, height: work.height };
+      return scoreboardsIn(context.getImageData(0, 0, work.width, work.height));
+    };
+    const count = 60, step = duration / count;
+    const times = Array.from({ length: count }, (_, i) => (i + 0.5) * step);
+    const samples = [];
+    let i = 0;
+    for await (const frame of sink.canvasesAtTimestamps(times)) {
+      signal?.throwIfAborted();
+      const time = times[i++];
+      if (frame) samples.push({ time, boards: look(frame) });
+      onProgress(0.85 * i / count);
+    }
+    if (!picture) return;
+    const chosen = chooseScoreBox(samples, picture);
+    if (!chosen) return;
+    // The tracker starts at the calibration frame, so find the earliest sighting between the samples.
+    const earlier = [];
+    for (let time = Math.max(0, chosen.time - step) + 8; time < chosen.time; time += 8) earlier.push(time);
+    let first = chosen.time, j = 0;
+    const inPlace = (boards) => boards.some(({ digits }) =>
+      Math.abs(digits.x - chosen.pixels.x) <= chosen.pixels.width * 0.3 && Math.abs(digits.y - chosen.pixels.y) <= chosen.pixels.height * 0.5);
+    for await (const frame of sink.canvasesAtTimestamps(earlier)) {
+      signal?.throwIfAborted();
+      const time = earlier[j++];
+      if (frame && time < first && inPlace(look(frame))) { first = time; break; }
+      onProgress(0.85 + 0.15 * j / earlier.length);
+    }
+    onProgress(1);
+    return { x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h, time: first, auto: true };
+  } finally {
+    input.dispose();
+  }
 }
 
 export async function scanScoreboard(

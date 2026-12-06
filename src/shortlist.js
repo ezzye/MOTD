@@ -46,6 +46,8 @@ function eventWeight(event) {
   if (event.evidence?.scoreGraphicNearby === false && event.kind !== 'manual' && event.kind !== 'score-change') {
     return weight * 0.45;
   }
+  // A goal call the tracked score did not bear out is reviewed after the supported moments.
+  if (event.evidence?.scoreUnchanged) return weight * 0.45;
   return weight;
 }
 
@@ -115,6 +117,10 @@ function classifyEvent(event, weight, clip) {
   if (!evidence?.keeper && !evidence?.saveConfirmation && UNCERTAIN_OUTCOME.test(caption?.text ?? '')) {
     status = 'uncertain';
     reason = 'The commentary suggests this outcome but expresses doubt.';
+  }
+  if (kind === 'possible-goal' && evidence?.scoreUnchanged) {
+    status = 'uncertain';
+    reason = 'The commentary may call a goal, but the tracked score did not change.';
   }
   const sequence = evidence?.keeperSequence;
   return {

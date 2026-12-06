@@ -1,5 +1,5 @@
 import { scanReplays, mergeReplayCandidates, createReplayFrameMatcher } from './replays.js';
-import { annotateGraphicPresence } from './graphic-presence.js';
+import { annotateGraphicPresence, markUnchangedScore } from './graphic-presence.js';
 import { mergeClosePlayCandidates } from './close-play.js';
 import { markRetrospectiveCalls } from './commentary-context.js';
 import { buildShortlist, classifySuggestion } from './shortlist.js';
@@ -8,7 +8,7 @@ import { MatchCapture } from './recorder.js';
 import { recogniseReboundSaves, mergeReboundSaves } from './rebounds.js';
 import { analyzeMatch, parseCaptions } from './recognition.js';
 import { clipWindow, exportClip } from './clips.js';
-import { scanScoreboard, combineCandidates } from './scoreboard.js';
+import { scanScoreboard, combineCandidates, findScoreBox } from './scoreboard.js';
 
 const $ = (id) => document.getElementById(id);
 const pageSource = '<!doctype html>\n' + document.documentElement.outerHTML;
@@ -235,7 +235,7 @@ $('allMode').onclick = () => { showAll = true; render(); };
 function resetScore() {
   calibration = undefined;
   $('scoreHint').textContent =
-    'Pause early with the score visible. The score scan starts at that frame.';
+    'Found automatically when you scan. To choose it yourself, pause early with the score visible.';
   sync();
 }
 function resetReplay() {
@@ -390,13 +390,28 @@ $('analyze').onclick = () =>
     if (captions && captions.size > 10 * 1024 * 1024)
       throw new Error('Choose a captions file under 10 MB.');
     const captionText = captions ? await captions.text() : '';
+    const notices = [];
+    if (!calibration) {
+      // No drawn box: look for the scoreboard. A drawn box always takes precedence.
+      show(0, 'Finding the score graphic');
+      try {
+        const found = await findScoreBox(file, { signal, onProgress: (p) => show(p, 'Finding the score graphic') });
+        if (found) {
+          calibration = found;
+          $('scoreHint').textContent = 'Score found automatically at ' + time(found.time) + '. Select score digits to replace it.';
+          sync();
+        } else notices.push('No scoreboard was found automatically. Select the score digits to track goals.');
+      } catch (e) {
+        signal.throwIfAborted();
+        notices.push('Score search: ' + alertError(e));
+      }
+    }
     show(0, 'Scanning match audio');
     const stages = 2 + Number(!!calibration) + Number(!!replayFrame);
     let replays = [];
     let audio = [],
       visual = [],
       audioOK = false;
-    const notices = [];
     const graphicSamples = [];
     try {
       audio = await analyzeMatch(file, {
@@ -463,7 +478,7 @@ $('analyze').onclick = () =>
     const upgraded = new Set(keepers.map(hit => hit.evidence.keeper.candidateTime));
     const otherEvents = detected.filter(event => !(event.kind === 'chance' && event.outcome === 'attempt' && upgraded.has(event.time)));
     const closePlays = mergeClosePlayCandidates([...otherEvents, ...keepers], cues, replays);
-    moments = annotateGraphicPresence(markRetrospectiveCalls(closePlays, cues), graphicSamples);
+    moments = markUnchangedScore(annotateGraphicPresence(markRetrospectiveCalls(closePlays, cues), graphicSamples), graphicSamples);
     for (const row of moments) {
       const old = prior.find(
         (p) => sameObservation(p, row),

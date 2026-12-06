@@ -141,3 +141,34 @@ test('counts a keeper touch onto woodwork as one typed action when observations 
   assert.deepEqual(clip.secondaryTypes, []);
   assert.deepEqual(clip.events, [save, miss]);
 });
+
+test('a goal call the tracked score did not bear out is a possible goal, reviewed after supported moments', async () => {
+  const { markUnchangedScore } = await import('../src/graphic-presence.js');
+  const call = (time) => ({ time, kind: 'possible-goal', source: 'caption',
+    evidence: { caption: { start: time, end: time + 3, text: 'Marwick scores for the visitors!' } } });
+  const change = { time: 1000, kind: 'score-change', source: 'scoreboard', evidence: { firstChangedAt: 1008, estimatedActionAt: 1000 } };
+  const save = shot(2000);
+  // The scoreboard is tracked from 200 to 1500 and from 2400 to 3400, sampled every four seconds.
+  const samples = [];
+  for (let time = 0; time < 3600; time += 4) samples.push({ time, visible: (time >= 200 && time <= 1500) || (time >= 2400 && time <= 3400) });
+
+  assert.equal(markUnchangedScore([call(500)])[0].evidence.scoreUnchanged, undefined, 'no score tracking: the call stands');
+
+  const calls = [call(60), call(500), call(940), change, call(990), call(1900), call(3500)];
+  const marked = markUnchangedScore(calls, samples);
+  const unchanged = marked.map(event => !!event.evidence.scoreUnchanged);
+  assert.deepEqual(unchanged, [true, true, false, false, false, false, false]);
+  // 60: before the scoreboard first appeared. 500: on screen throughout, no change. 940 and 990: the score
+  // changed at 1008. 1900 and 3500: the graphic is off screen, so nothing is known.
+
+  const lost = samples.map(sample => ({ ...sample, visible: sample.visible && sample.time < 1200 }));
+  assert.equal(markUnchangedScore([call(1300)], lost)[0].evidence.scoreUnchanged, undefined, 'a tracker that lost the graphic cannot overrule a call');
+
+  const queue = buildShortlist([marked[1], change, save], 3000);
+  const talk = queue.find(row => row.events.includes(marked[1]));
+  assert.equal(talk.primaryType, 'goal');
+  assert.equal(talk.primaryTypeStatus, 'uncertain');
+  assert.match(talk.typeEvidence[0].reason, /tracked score did not change/);
+  assert.equal(queue.at(-1), talk, 'it is last in the queue');
+  assert.equal(queue[0].primaryTypeStatus, 'supported');
+});

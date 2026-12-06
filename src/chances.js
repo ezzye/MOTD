@@ -9,7 +9,7 @@ const saveCalls = [
   /\b(?:parries|parried|palms? (?:it|that) (?:away|out|over)|keeps? (?:it|that|him|her) out|kept (?:it|that|him|her) out|(?:goalkeeper|keeper) (?:saves|saved|blocks|blocked|denies|denied))\b/i,
   /\b(?:straight|right) (?:at|into the (?:hands|arms) of) (?:the (?:goal)?keeper|[A-Z][\p{L}’'-]+)\b/u,
   /\b(?:it's |it is |and )?held (?:on ?to|comfortably|safely) by\b/i,
-  /\bdeflect(?:ed|ion)\b.{0,65}\b(?:easy|easier|comfortable|straightforward) for\b/i,
+  /\bdeflect(?:ed|ion)\b.{0,65}\b(?:easy|easier|comfortable|straight ?forward) for\b/i,
   /\b(?:(?:huge|brilliant|big|wonderful|great|good|fine) save)(?=[!.,\s]|$)/i,
   /\b(?:gets?|got|sticks?|stuck) (?:a|his|her|both) (?:strong )?(?:glove|hands?|fingertips?) (?:to|on) (?:it|that|the (?:ball|shot))\b/i,
 ];
@@ -31,7 +31,7 @@ const timeOrDistanceOver = /\bjust over (?:hit|hits|hitting|\d+|a |an |one|two|t
 const misleading = /\b(?:save (?:time|money|energy)|post[- ]match|over the (?:next|last) (?:week|month)|wide (?:players?|areas?|positions?|to the))\b/i;
 
 // Short adjacent cues often divide a shot and the keeper's response.
-const heldAfterShot = /\b(?:safe by|safe from|held by|held on ?to|gathers it|holds (?:it|on ?to it)|makes the stop|beat(?:en|s)? away|beaten out)\b/i;
+const heldAfterShot = /\b(?:safe by|safe from|save by|held by|held on ?to|gathers it|holds (?:it|on ?to it)|makes the stop|beat(?:en|s)? away|beaten out)\b/i;
 const woodworkAfterShot = /\b(?:in|on|makes?|finds?) (?:the |his |her |that )?(?:other |far |near )?(?:post|crossbar|upright)\b/i;
 const closeAfterShot = /\b(?:not (?:a |one )?million miles(?: away)?|wasn'?t (?:a |one )?million miles|(?:not|wasn'?t) (?:very |that )?far (?:away|wide)|nearly (?:found|finds) the (?:corner|net))\b/i;
 const shooting = /\b(?:shot|shoots?|shooting|hits? (?:it|one)|strike|strikes|header|effort|attempt|volley|for goal|tries? (?:his|her) luck)\b/i;

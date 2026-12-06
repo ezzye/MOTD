@@ -1,6 +1,6 @@
 import { scanReplays, mergeReplayCandidates, createReplayFrameMatcher } from './replays.js';
 import { markRetrospectiveCalls } from './commentary-context.js';
-import { buildShortlist } from './shortlist.js';
+import { buildShortlist, classifySuggestion } from './shortlist.js';
 import { scanKeeperSaves } from './keeper.js';
 import { MatchCapture } from './recorder.js';
 import { recogniseReboundSaves, mergeReboundSaves } from './rebounds.js';
@@ -33,6 +33,7 @@ const kinds = {
   replay: 'Broadcast replay',
   manual: 'Marked moment',
 };
+const clipTypeNames = { goal: 'Goal', save: 'Save', 'near-miss': 'Near miss' };
 function time(sec) {
   const s = Math.floor(Math.max(0, sec || 0));
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
@@ -126,6 +127,10 @@ function prediction(event) {
 function predictionLabels(events) {
   return [...new Set(events.map(prediction))];
 }
+function suggestionRow(event) {
+  const clip = clipWindow(event.time, player.duration);
+  return { time: event.time, clip, events: [event], ...classifySuggestion(event, clip) };
+}
 function reviewControl(item) {
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Review ' + prediction(item) + ' at ' + time(item.time));
@@ -145,7 +150,7 @@ function sameObservation(previous, current) {
 }
 function render() {
   shortlist = usable() ? buildShortlist(moments, player.duration) : [];
-  const rows = showAll ? moments.map(event => ({ time: event.time, events: [event] })) : shortlist;
+  const rows = showAll && usable() ? moments.map(suggestionRow) : shortlist;
   $('shortMode').textContent = 'Review queue (' + shortlist.length + ')';
   $('allMode').textContent = 'All suggestions (' + moments.length + ')';
   $('shortMode').setAttribute('aria-pressed', String(!showAll));
@@ -165,10 +170,18 @@ function render() {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
     const controls = document.createElement('div');
-    title.textContent = predictionLabels(row.events).join(' · ');
-    stamp.textContent = time(row.time);
+    const typed = row.primaryType && clipTypeNames[row.primaryType];
+    title.textContent = typed
+      ? row.primaryTypeStatus === 'uncertain' ? 'Possible ' + typed.toLowerCase() : typed
+      : prediction(row.events[0]);
+    stamp.textContent = time(row.typeEvidence[0]?.time ?? row.time);
     summary.textContent = row.events.length === 1 ? 'Evidence and review' : 'Evidence and review (' + row.events.length + ')';
     details.append(summary);
+    for (const item of row.typeEvidence) {
+      const evidence = document.createElement('p');
+      evidence.textContent = `${clipTypeNames[item.type]} · ${time(item.time)} · ${item.reason}`;
+      details.append(evidence);
+    }
     for (const item of row.events) {
       const entry = document.createElement('div');
       const detail = document.createElement('p');
@@ -183,13 +196,19 @@ function render() {
       position.textContent = String(index + 1);
       info.append(position);
     }
-    info.append(stamp, title, details);
+    info.append(stamp, title);
+    if (row.secondaryTypes.length) {
+      const secondary = document.createElement('span');
+      secondary.className = 'secondaryTypes';
+      secondary.textContent = 'Also in this clip ' + row.secondaryTypes.map(type => clipTypeNames[type]).join(' · ');
+      info.append(secondary);
+    }
+    info.append(details);
     controls.className = 'controls';
     controls.append(button('Preview', () => previewClip(row.time, row.lead)),
-      button('Export MP4', () => void cut(row.time, row.lead)));
-    const window = clipWindow(row.time, player.duration, { lead: row.lead });
-    li.dataset.start = window.start;
-    li.dataset.end = window.end;
+      button('Export MP4', () => void cut(row.time, row.lead, row)));
+    li.dataset.start = row.clip.start;
+    li.dataset.end = row.clip.end;
     li.dataset.anchor = row.time;
     li.append(info, controls);
     list.append(li);
@@ -450,7 +469,7 @@ $('analyze').onclick = () =>
       : 'Scan complete. No candidates were found. Add captions, select the score or mark a moment in the player.';
     status([summary, ...new Set(notices)].join(' '));
   });
-async function cut(second, lead) {
+async function cut(second, lead, { primaryType, primaryTypeStatus } = {}) {
   return run(async (signal, show) => {
     const w = clipWindow(second, player.duration, { lead });
     show(0, 'Encoding MP4');
@@ -462,10 +481,12 @@ async function cut(second, lead) {
       onProgress: (p) => show(p, 'Encoding MP4'),
     });
     signal.throwIfAborted();
+    const typeSuffix = primaryType ? ' ' + (primaryTypeStatus === 'uncertain' ? 'possible-' : '') + primaryType : '';
     const name =
       file.name.replace(/\.[^.]+$/, '') +
       ' ' +
       time(w.start).replaceAll(':', '-') +
+      typeSuffix +
       '.mp4';
     download(blob, name);
     status(
@@ -482,17 +503,17 @@ $('exportManual').onclick = () => {
 };
 $('saveReview').onclick = () => {
   const data = {
-    version: 2,
+    version: 3,
     shortlist: shortlist.map(row => ({ ...row, labels: predictionLabels(row.events) })),
     sourceFile: file.name,
     duration: player.duration,
     scoreBox: calibration || null,
     replayFrame: replayFrame || null,
     captionsFile: $('captions').files[0]?.name || null,
-    events: moments.map((row) => ({
-      ...row,
-      clip: clipWindow(row.time, player.duration),
-    })),
+    events: moments.map((event) => {
+      const { primaryType, primaryTypeStatus, secondaryTypes, typeEvidence, clip } = suggestionRow(event);
+      return { ...event, primaryType, primaryTypeStatus, secondaryTypes, typeEvidence, clip };
+    }),
   };
   download(
     new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),

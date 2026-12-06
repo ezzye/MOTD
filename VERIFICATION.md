@@ -1,5 +1,11 @@
 # Recognition and clipping verification
 
+## v0.4.0 automatic clip types
+
+The offline Chrome editor was run on a full recording with aligned local captions and a saved scoreboard and replay-graphic calibration. The displayed queue and exported review agreed on the primary labels and clip windows. The app exported a clip with its predicted goal type in the filename. FFprobe measured 30.000 seconds of H.264 video and 30.000 seconds of AAC audio.
+
+Synthetic cases cover a save and a rebound goal in one clip, doubtful commentary, a save onto the woodwork, uncertain attacking passages and manual marks. A separate offline browser check verified that an untyped manual mark retained the reviewer's choice when switching views. Saving and reopening the app and the file-sharing download fallback were also checked.
+
 ## v0.3.0 review workload
 
 The offline editor was rerun on the full two-hour development recording with the same captions, score crop and single replay graphic as the v0.2.0 run. Neither the reference list nor its timestamps were inputs to the scan, grouping or ranking. An independent comparison scored the queue in the order shown in the UI.

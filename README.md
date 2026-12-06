@@ -11,7 +11,7 @@ Record a football replay from a browser tab, find moments in the saved match, an
 3. For an existing file, go straight to **Match editor → Open recording**. You can clip a known second immediately, or use **Find moments** to scan the footage.
 4. For goal discovery, pause early in the match with a fixed scoreboard visible. Choose **Select score digits** and draw a tight box around both score digits and a little of their plain background. Exclude the clock and any changing text. The score scan starts at this frame. You can also add local SRT or VTT commentary captions aligned to the recording.
 5. To look for broadcast replays, pause on a full-screen replay transition with the logo clearly visible, use the 0.1-second controls to fine-tune the frame, then choose **Use paused replay graphic**. MOTD looks for pairs of matching transitions across the whole file. This optional scan takes longer.
-6. Start at the top of **Review queue**. Each row plays one 30-second clip. A row can cover several moments, such as a save followed by a rebound goal. Expand **Evidence and review** to see and label each prediction. **Preview** plays the same window that **Export MP4** saves in your browser’s download location. **All suggestions** opens the full chronological list, including crowd reactions and replay markers.
+6. Start at the top of **Review queue**. Each automatically shortlisted clip shows its primary prediction, **Goal**, **Save** or **Near miss**, and any other supported types in action order. A row can cover several moments, such as a save followed by a rebound goal. Expand **Evidence and review** to inspect and label the observations. **Preview** plays the same 30-second window that **Export MP4** saves, with the primary prediction in the filename. **All suggestions** opens the full chronological list, including crowd reactions and replay markers.
 
 Individual suggestions normally use 18 seconds of build-up and 12 seconds after the event. The queue adjusts that window when two actions fit together. At the recording boundaries the window shifts to keep 30 seconds. A shorter recording exports at its own length.
 
@@ -30,7 +30,9 @@ Times throughout the editor are elapsed file seconds. Recording clocks include a
 
 ## Review and iterate
 
-Mark suggestions as **Goal**, **Save**, **Near miss**, **Big chance**, **Other moment** or **False alarm**. For a missed event, pause at the action, use **Use player time**, then **Mark moment** and label it. **Save review JSON** exports the time, evidence, review label and clip window. Save your review before switching recordings or closing the app.
+Mark suggestions as **Goal**, **Save**, **Near miss**, **Big chance**, **Other moment** or **False alarm**. For a missed event, pause at the action, use **Use player time**, then **Mark moment** and label it. Save your review before switching recordings or closing the app.
+
+**Save review JSON** includes predicted types, evidence, review labels and the original clip windows. In each shortlisted row, `primaryType` is `goal`, `save` or `near-miss`. The `primaryTypeStatus` field distinguishes evidence that supports the proposed type from uncertain calls. An attacking passage without a clear result is shown as **Possible near miss**. A manual mark on its own stays untyped. `secondaryTypes` lists other supported types once each in action order. `typeEvidence` gives the estimated action time, raw observation time, source and reason for each type. The row's `events` keep the underlying observations, including separate actions of the same type and any manual review labels.
 
 When comparing recogniser revisions, keep the same input and independently verified event times. Count how many goal actions are inside exported windows, how many big chances are found, and how many extra clips a reviewer must discard. Try a second broadcaster or scoreboard layout before changing a default. Keep private recordings and reviews on your device.
 

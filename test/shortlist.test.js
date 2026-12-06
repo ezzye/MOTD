@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clipWindow } from '../src/clips.js';
-import { buildShortlist } from '../src/shortlist.js';
+import { buildShortlist, classifySuggestion } from '../src/shortlist.js';
 
 const shot = (time, text = 'The keeper makes a fine save!', evidence = {}) => ({
   time,
@@ -37,6 +37,11 @@ test('bundles separately reviewable actions into the actual export window', () =
   const [combined] = clips;
   assert.equal(combined.kind, 'score-change');
   assert.deepEqual(combined.events, [save, goal]);
+  assert.equal(combined.primaryType, 'goal');
+  assert.equal(combined.primaryTypeStatus, 'supported');
+  assert.deepEqual(combined.secondaryTypes, ['save']);
+  assert.deepEqual(combined.typeEvidence.map(({ type, time, source }) => [type, time, source]),
+    [['goal', 111, 'scoreboard'], ['save', 101, 'caption']]);
   assert.equal(combined.clip.end - combined.clip.start, 30);
   assert.ok(combined.clip.start <= save.time - 6);
   assert.ok(combined.clip.end >= goal.time + 3);
@@ -61,6 +66,13 @@ test('keeps supported attacking calls and ranks film-derived keeper evidence abo
   };
   assert.deepEqual(buildShortlist([attack, captionSave, filmSave], 250).flatMap((clip) => clip.events),
     [filmSave, captionSave, attack]);
+  const [tracked, spoken, uncertain] = buildShortlist([attack, captionSave, filmSave], 250);
+  assert.equal(tracked.typeEvidence[0].source, 'video');
+  assert.equal(spoken.primaryTypeStatus, 'supported');
+  assert.equal(uncertain.primaryType, 'near-miss');
+  assert.equal(uncertain.primaryTypeStatus, 'uncertain');
+  assert.deepEqual(uncertain.secondaryTypes, []);
+  assert.match(uncertain.typeEvidence[0].reason, /without identifying the outcome/);
 });
 
 test('caps clips at source boundaries and accepts manually marked moments', () => {
@@ -69,6 +81,8 @@ test('caps clips at source boundaries and accepts manually marked moments', () =
   assert.equal(clips.length, 1);
   assert.deepEqual(clips[0].clip, { start: 0, end: 12 });
   assert.deepEqual(clips[0].events, [shot(0), mark]);
+  assert.equal(clips[0].primaryType, 'save');
+  assert.equal(buildShortlist([mark], 12)[0].primaryType, null);
   assert.deepEqual(buildShortlist([mark], 0), []);
 });
 
@@ -87,4 +101,43 @@ test('at equal evidence strength a specific save precedes an unclassified replay
   const ranked = buildShortlist([vague, save], 150);
   assert.equal(ranked[0].rankScore, ranked[1].rankScore);
   assert.deepEqual(ranked.map(clip => clip.outcome), ['save', 'attempt']);
+});
+
+test('orders supported secondary types by action time and preserves the scoreboard anchor', () => {
+  const liveGoal = { time: 82, kind: 'possible-goal', source: 'caption', evidence: { caption: { text: 'She scores!' } } };
+  const score = { time: 91, kind: 'score-change', source: 'scoreboard', evidence: { corroboration: liveGoal } };
+  const save = shot(78);
+  const miss = { time: 72, kind: 'chance', outcome: 'near-miss', source: 'caption', evidence: { trigger: 'just wide' } };
+  const [clip] = buildShortlist([score, save, miss], 150);
+  assert.equal(clip.time, 91);
+  assert.deepEqual(clip.secondaryTypes, ['near-miss', 'save']);
+  assert.deepEqual(clip.typeEvidence.map(({ time, eventTime, source }) => [time, eventTime, source]),
+    [[82, 91, 'scoreboard+caption'], [72, 72, 'caption'], [78, 78, 'caption']]);
+});
+
+test('keeps doubtful commentary out of secondary labels and does not type crowd or replay leads', () => {
+  const doubtful = shot(55, 'Maybe the keeper made a fine save.');
+  const goal = { time: 59, kind: 'score-change' };
+  const [clip] = buildShortlist([doubtful, goal], 100);
+  assert.equal(clip.primaryType, 'goal');
+  assert.deepEqual(clip.secondaryTypes, []);
+  const suggestion = classifySuggestion(doubtful, clipWindow(doubtful.time, 100));
+  assert.equal(suggestion.primaryType, 'save');
+  assert.equal(suggestion.primaryTypeStatus, 'uncertain');
+  for (const kind of ['crowd', 'replay', 'manual']) {
+    const observation = { time: 55, kind };
+    assert.deepEqual(classifySuggestion(observation, clipWindow(observation.time, 100)), {
+      primaryType: null, primaryTypeStatus: null, secondaryTypes: [], typeEvidence: [],
+    });
+  }
+});
+
+test('counts a keeper touch onto woodwork as one typed action when observations share the cue', () => {
+  const save = shot(36, 'The keeper parries it onto the post!', { audio: { peakTime: 36 } });
+  const miss = { time: 36.5, kind: 'chance', outcome: 'near-miss', source: 'caption',
+    evidence: { caption: save.evidence.caption, trigger: 'onto the post' } };
+  const [clip] = buildShortlist([save, miss], 80);
+  assert.equal(clip.primaryType, 'save');
+  assert.deepEqual(clip.secondaryTypes, []);
+  assert.deepEqual(clip.events, [save, miss]);
 });

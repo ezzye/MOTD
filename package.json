@@ -1,6 +1,6 @@
 {
   "name": "motd-moments-of-the-day",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Local football replay recorder, browser moment recognition and 30-second MP4 clipping.",

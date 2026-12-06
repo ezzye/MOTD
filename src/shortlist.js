@@ -6,6 +6,7 @@ const RETROSPECTIVE = /\b(?:earlier (?:today|this (?:match|game)|in the (?:match
 const CLEAR_CHANCE = /\b(?:(?:what a|big|great|huge|clear|golden|glorious) (?:chance|opportunity)|how .+ (?:didn't|did not) score|somehow stays out|should (?:really )?have (?:buried|finished))\b/i;
 const DIRECT_GOAL = /\b(?:scores|goal for|what a goal|it's in|(?:the|an? own) goal|(?:takes?|has|have) the lead|back of the net)\b/i;
 const ATTACK = /\b(?:cross(?:es|ed)?|flicks?|slips?|plays?|threads?|slides?|squares?|cuts?|pulls?|through ball|here'?s|here is)\b/i;
+const UNCERTAIN_OUTCOME = /\b(?:maybe|perhaps|possibly|(?:not|aren't|isn't) sure|i think|looks? like|(?:might|may|could) have|did (?:he|she|they) (?:get|save|stop|tip|touch)|did (?:it|that) (?:hit|strike|clip|take))\b/i;
 
 function eventWeight(event) {
   if (event.kind === 'manual' || event.source === 'manual') return 30;
@@ -44,9 +45,13 @@ function compareEvents(first, second) {
     || (first.event.reason ?? '').localeCompare(second.event.reason ?? '');
 }
 
+function compareEvidence(first, second) {
+  return second.weight - first.weight || compareEvents(first, second);
+}
+
 function rankGroup(group) {
   const signals = [];
-  for (const entry of [...group].sort((a, b) => b.weight - a.weight || compareEvents(a, b))) {
+  for (const entry of [...group].sort(compareEvidence)) {
     const { event } = entry;
     if (signals.some(({ event: other }) => (
       Math.abs(other.time - event.time) < 5
@@ -60,6 +65,88 @@ function rankGroup(group) {
     primary: primary.event,
     score: primary.weight + others.reduce((total, entry, index) => total + entry.weight / (4 * (index + 1)), 0),
   };
+}
+
+function classifyEvent(event, weight, clip) {
+  if (!weight) return null;
+  const { evidence, kind, outcome } = event;
+  const caption = evidence?.caption;
+  let type;
+  let status = 'supported';
+  let time = event.time;
+  let source = event.source ?? (evidence?.keeper ? 'video' : 'caption');
+  let reason = event.reason;
+  if (kind === 'score-change') {
+    type = 'goal';
+    const call = evidence?.corroboration;
+    if (call?.kind === 'possible-goal' && eventWeight(call) && call.time >= clip.start && call.time < clip.end) {
+      time = call.time;
+      source = `scoreboard+${call.source ?? 'caption'}`;
+      reason = 'A live goal call accompanies a sustained change in the score graphic.';
+    } else {
+      source = 'scoreboard';
+      reason = 'The selected score graphic changed and stayed changed. The time is the first changed reading.';
+    }
+  } else if (kind === 'possible-goal') {
+    type = 'goal';
+  } else if (kind === 'chance' && (outcome === 'save' || outcome === 'near-miss')) {
+    type = outcome;
+  } else {
+    return null;
+  }
+
+  if (!evidence?.keeper && !evidence?.saveConfirmation && UNCERTAIN_OUTCOME.test(caption?.text ?? '')) {
+    status = 'uncertain';
+    reason = 'The commentary suggests this outcome but expresses doubt.';
+  }
+  return { type, status, time, eventTime: event.time, source, reason: reason ?? 'The recogniser detected evidence of this outcome.' };
+}
+
+function sameShot(first, second) {
+  if (first.prediction.type === 'goal' || second.prediction.type === 'goal') return false;
+  const a = first.event.evidence;
+  const b = second.event.evidence;
+  const near = Math.abs(first.event.time - second.event.time) < 2;
+  const sameCue = a?.caption && a.caption.start === b?.caption?.start;
+  const sameReplay = a?.replay && a.replay.startedAt === b?.replay?.startedAt;
+  return near && (sameCue || sameReplay);
+}
+
+function clipTypes(group, clip, primary) {
+  const predictions = [...group].sort(compareEvidence).flatMap(entry => {
+    const prediction = classifyEvent(entry.event, entry.weight, clip);
+    return prediction ? [{ ...entry, prediction }] : [];
+  });
+  const supported = [];
+  for (const entry of predictions) {
+    if (entry.prediction.status === 'supported' && !supported.some(other => sameShot(other, entry))) supported.push(entry);
+  }
+
+  const first = supported[0]?.prediction ?? predictions[0]?.prediction ?? (primary?.outcome === 'attempt' ? {
+    type: 'near-miss',
+    status: 'uncertain',
+    time: primary.time,
+    eventTime: primary.time,
+    source: primary.source ?? 'caption',
+    reason: 'The recogniser found an attacking passage without identifying the outcome.',
+  } : null);
+
+  const types = new Set([first?.type]);
+  const secondary = supported.slice(1).sort((a, b) => a.prediction.time - b.prediction.time).flatMap(({ prediction }) => {
+    if (types.has(prediction.type)) return [];
+    types.add(prediction.type);
+    return [prediction];
+  });
+  return {
+    primaryType: first?.type ?? null,
+    primaryTypeStatus: first?.status ?? null,
+    secondaryTypes: secondary.map(item => item.type),
+    typeEvidence: first ? [first, ...secondary] : [],
+  };
+}
+
+export function classifySuggestion(event, clip) {
+  return clipTypes([{ event, weight: eventWeight(event) }], clip);
 }
 
 export function buildShortlist(events, duration) {
@@ -106,6 +193,7 @@ export function buildShortlist(events, duration) {
       reason: primary.reason,
       events: group.map((item) => item.event),
       rankScore: score,
+      ...clipTypes(group, clip, primary),
     });
   }
   function specificOutcome(clip) {

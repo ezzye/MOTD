@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const candidateKinds = new Set(['score-change', 'possible-goal', 'chance', 'crowd', 'manual']);
+const candidateKinds = new Set(['score-change', 'possible-goal', 'chance', 'crowd', 'replay', 'manual']);
 const usage = 'Usage: node scripts/evaluate.mjs review.json reference.json [candidate-kind]';
 
 function validateKind(kind, field) {

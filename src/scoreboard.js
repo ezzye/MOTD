@@ -182,7 +182,7 @@ export function combineCandidates(audio, visual) {
     // A nearby sound or caption is corroboration for one reviewable clip.
     const neighbours = items.filter(
       (item) =>
-        item.kind !== 'score-change' && Math.abs(item.time - change.time) <= 18,
+        (item.kind === 'crowd' || item.kind === 'possible-goal') && Math.abs(item.time - change.time) <= 18,
     );
     const closest = neighbours.sort(
       (a, b) => Math.abs(a.time - change.time) - Math.abs(b.time - change.time),

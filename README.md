@@ -10,7 +10,8 @@ Record a football replay from a browser tab, find moments in the saved match, an
 2. Press **Record replay tab**, select the tab, and enable **Share tab audio**. Check that you see the match and the sound meter moves. Keep both tabs open. Press **Stop & save MP4** to finish and open the recording in the editor. Playback or capture restrictions on the replay service can affect the output.
 3. For an existing file, go straight to **Match editor → Open recording**. You can clip a known second immediately, or use **Find moments** to scan the footage.
 4. For goal discovery, pause early in the match with a fixed scoreboard visible. Choose **Select score digits** and draw a tight box around both score digits and a little of their plain background. Exclude the clock and any changing text. The score scan starts at this frame. You can also add local SRT or VTT commentary captions aligned to the recording.
-5. **Preview** a candidate. **Export MP4** saves the clip in your browser’s download location. The default window starts 18 seconds before the candidate and ends 12 seconds after. At either edge the window shifts to keep 30 seconds. A shorter recording exports at its own length.
+5. To look for broadcast replays, pause on a full-screen replay transition with the logo clearly visible, use the 0.1-second controls to fine-tune the frame, then choose **Use paused replay graphic**. MOTD looks for pairs of matching transitions across the whole file. This optional scan takes longer.
+6. **Preview** a candidate. **Export MP4** saves the clip in your browser’s download location. The default window starts 18 seconds before the candidate and ends 12 seconds after. At either edge the window shifts to keep 30 seconds. A shorter recording exports at its own length.
 
 Times throughout the editor are elapsed file seconds. Recording clocks include any studio build-up, half-time or breaks that you captured.
 
@@ -20,11 +21,13 @@ Times throughout the editor are elapsed file seconds. Recording clocks include a
 | --- | --- | --- |
 | Score graphic | Compares a cropped picture every six seconds and looks for a new pattern that persists for three readings. Nearby audio or caption evidence is attached to the same candidate. | Requires a visible, stationary graphic. It detects a change in the digits' appearance. It cannot identify the scorer, adjudicate a VAR decision, or follow an overlay that moves. |
 | Tab audio | Decodes the existing audio locally in small chunks and compares short-term energy against the surrounding level. Ranks a bounded set of rises across the recording. | Crowd noise, music and raised commentary can all cause peaks. Quiet goals and important saves can be missed. |
-| Timed captions | Matches English goal and chance calls, with rules for replays, negation and overturned goals. | Requires time-aligned captions. MOTD does not transcribe speech. |
+| Timed captions | Identifies goalkeeper interventions, shots wide or off the woodwork, and unclassified attacking passages in English commentary. It can join a shot and its outcome across adjacent cues. | Requires time-aligned captions. Noisy commentary and incorrect transcripts can miss or misclassify shots. |
+| Replay graphic | Pairs repeated full-screen transitions separated by pitch footage. An explicit call during a replay can corroborate the live passage. Untyped replay suggestions can expose quieter chances. | Broadcasts also replay fouls and routine play. The estimated live time can be late after a long stoppage. |
+| Rebound sequence | Combines a live woodwork call, a subsequent scoreboard change and a keeper intervention confirmed in the following commentary. The save and rebound goal remain separately reviewable. | A second touch can be ambiguous. Check the clip before confirming either action. |
 
 ## Review and iterate
 
-Mark suggestions as **Goal**, **Big chance**, **Other moment** or **False alarm**. For a missed event, pause at the action, use **Use player time**, then **Mark moment** and label it. **Save review JSON** exports the time, evidence, review label and clip window. Save your review before switching recordings or closing the app.
+Mark suggestions as **Goal**, **Save**, **Near miss**, **Big chance**, **Other moment** or **False alarm**. For a missed event, pause at the action, use **Use player time**, then **Mark moment** and label it. **Save review JSON** exports the time, evidence, review label and clip window. Save your review before switching recordings or closing the app.
 
 When comparing recogniser revisions, keep the same input and independently verified event times. Count how many goal actions are inside exported windows, how many big chances are found, and how many extra clips a reviewer must discard. Try a second broadcaster or scoreboard layout before changing a default. Keep private recordings and reviews on your device.
 
@@ -35,6 +38,16 @@ node scripts/evaluate.mjs review.json reference.json score-change
 ```
 
 The optional last argument selects a candidate kind. Omit it to include every clip, including manual marks. The report counts reference actions inside clip windows, clips with no reference inside them, duplicate coverage and missed actions. An elapsed second equal to the end of a clip belongs to the next window. A match with only goals labelled cannot establish whether any extra clips contain worthwhile chances.
+
+## Generate commentary captions offline
+
+Install `ffmpeg` and `whisper-cli`, and supply a local Whisper model compatible with `whisper-cli`. Run the command from this repository with the original recording and a new output stem in an existing directory.
+
+```sh
+npm run captions -- "recording.mp4" "models/ggml-small.en.bin" "captions/recording"
+```
+
+The helper generates English `.srt` and `.vtt` files on the recording's playback clock. Add either file to MOTD's match editor alongside that recording. Append `--cpu` if GPU acceleration is unavailable. The helper keeps media on your computer and leaves existing caption files intact. Review automatic captions for mistakes, especially player names and calls over crowd noise.
 
 ## Development
 
@@ -51,6 +64,7 @@ Open `dist/MOTD.html` in desktop Chrome. The build bundles the UI, media library
 - `src/recorder.js` captures a selected tab with its audio and streams it to a local file.
 - `src/recognition.js` exports `analyzeMatch(file, options)` for audio and caption recognition.
 - `src/scoreboard.js` exports `scanScoreboard(file, calibration, options)` and candidate merging. The calibration uses normalised picture coordinates and an elapsed start time.
+- `src/replays.js` exports `scanReplays(file, { time }, options)` and `mergeReplayCandidates(candidates, replays)`. The calibration time is in elapsed file seconds.
 - `src/clips.js` exports `clipWindow` and `exportClip(file, options)`. A clip is returned as an MP4 Blob, so another editor can supply its own save or playback workflow.
 - `test/` contains regression tests using synthetic inputs. See [verification](VERIFICATION.md) for browser checks and outstanding limits.
 - [Third-party notices](THIRD-PARTY.md) cover the media dependencies.

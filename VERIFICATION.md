@@ -1,6 +1,25 @@
-# Verification for v0.1.0
+# Recognition and clipping verification
 
-## Capture and export
+## v0.2.0 save and near-miss benchmark
+
+A two-hour replay had three listed goals and nine listed saves. Two additional near misses were verified from live footage and replays. The recording’s audio was transcribed locally with Whisper large-v3-turbo. Repetitive sections were transcribed again in short windows using the audio and a second English model. Neither step received the event list. The same aligned English captions and score-digit crop were used for the two version comparisons below. The optional replay scan used one full-screen replay graphic selected from the recording. Each version generated candidates across the whole file before they were compared with the reference times.
+
+| Run | Reference actions found by related proposals | Proposed clips | Proposed clips containing no reference action* |
+| --- | ---: | ---: | ---: |
+| v0.1.0, audio and score digits | 3/14 | 21 | 17 |
+| v0.1.0, add local captions | 4/14 | 38 | 33 |
+| v0.2.0, same captions and score digits | 13/14 | 37 | 22 |
+| v0.2.0, also select a replay graphic | 14/14 | 66 | 47 |
+
+*The count is of proposed 30-second clips containing none of the 14 reference actions. The reference list omits some real chances. The bigger replay queue also includes ordinary play, fouls, and repeats.
+
+The full scan gave correct event types for three goals via score changes, seven saves, and both near misses. An additional save was found via an unclassified attacking call and another via a verified replay. Each of the 14 selected candidates contained the relevant live action inside its default 30-second window. A save onto the post and the ensuing rebound goal are separate actions in one move. The recogniser used a live woodwork call and subsequent commentary confirming a keeper touch to identify the save separately from the score change. A further off-list goalkeeper intervention was independently confirmed on video.
+
+The rules were developed against this fixture. These figures describe this replay and its English captions. They do not establish recall or precision on another match. The recording, its transcript and the exported clips were kept local.
+
+## Earlier v0.1.0 checks
+
+### Capture and export
 
 Desktop Chrome on macOS recorded a separate, playing browser tab with its native display-capture API. The test produced about 8.66 seconds of moving H.264 picture and non-silent AAC sound. The app opened the saved recording in the editor. Automation used a dedicated local browser file handle in place of the operating system's filename dialog. A full-match-length uninterrupted recording and a physical mobile device were outside this test.
 
@@ -8,7 +27,7 @@ On a two-hour recording, the editor exported three goals as 30.000-second MP4s. 
 
 The standalone HTML opened offline and the integrated recording and clipping tests made zero HTTP requests. Save HTML and the download fallback for Share produced files that reopened offline. The native share sheet was outside the automated checks.
 
-## Recognition
+### Recognition
 
 - **Score graphic.** An early selection around both digits on a fixed broadcast scoreboard produced three score-change candidates on a three-goal match. All three exported windows contained the finish and there were no extra score-change candidates on this match. The first changed sample arrived five to ten seconds after the scoring action. These are candidate times in the recorded file.
 - **Crowd audio.** An early ranking rule saturated and selected a cluster in the first half. Ranking now reserves space across the recording. The revised scan returned 18 crowd reactions spread across the two-hour game. None of their default clip windows contained one of the three goals. Crowd output is a separate review list of lower-confidence moments.

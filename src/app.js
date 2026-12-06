@@ -1,5 +1,7 @@
+import { scanReplays, mergeReplayCandidates, createReplayFrameMatcher } from './replays.js';
 import { MatchCapture } from './recorder.js';
-import { analyzeMatch } from './recognition.js';
+import { recogniseReboundSaves, mergeReboundSaves } from './rebounds.js';
+import { analyzeMatch, parseCaptions } from './recognition.js';
 import { clipWindow, exportClip } from './clips.js';
 import { scanScoreboard, combineCandidates } from './scoreboard.js';
 
@@ -11,6 +13,7 @@ let file,
   fileURL,
   moments = [],
   calibration,
+  replayFrame,
   task,
   previewEnd,
   target,
@@ -22,6 +25,7 @@ const kinds = {
   'possible-goal': 'Possible goal',
   'score-change': 'Score change',
   chance: 'Possible chance',
+  replay: 'Broadcast replay',
   manual: 'Marked moment',
 };
 function time(sec) {
@@ -75,6 +79,10 @@ function sync() {
     'exportManual',
     'addManual',
     'useTime',
+    'replayBack',
+    'replayForward',
+    'setReplay',
+    'clearReplay',
     'setScore',
     'clearScore',
     'manualTime',
@@ -86,6 +94,7 @@ function sync() {
   $('cancel').hidden = !task;
   $('bar').hidden = !task;
   $('clearScore').hidden = !calibration;
+  $('clearReplay').hidden = !replayFrame;
   for (const el of $('candidates').querySelectorAll('select,button'))
     el.disabled = !ready;
   const canRecord =
@@ -114,7 +123,7 @@ function render() {
       stamp = document.createElement('time'),
       reason = document.createElement('p'),
       controls = document.createElement('div');
-    title.textContent = kinds[item.kind] || item.kind;
+    title.textContent = ({save:'Possible save','near-miss':'Possible near miss'})[item.outcome] || kinds[item.kind] || item.kind;
     stamp.textContent = time(item.time);
     reason.textContent = item.reason;
     top.append(stamp, title, reason);
@@ -125,6 +134,8 @@ function render() {
       ['', 'Unreviewed'],
       ['goal', 'Goal'],
       ['chance', 'Big chance'],
+      ['save', 'Save'],
+      ['near-miss', 'Near miss'],
       ['other', 'Other moment'],
       ['false-alarm', 'False alarm'],
     ])
@@ -149,6 +160,41 @@ function resetScore() {
     'Pause early with the score visible. The score scan starts at that frame.';
   sync();
 }
+function resetReplay() {
+  replayFrame = undefined;
+  $('replayHint').textContent = 'Pause on the full-screen graphic that introduces a replay.';
+  sync();
+}
+$('setReplay').onclick = () => {
+  player.pause();
+  previewEnd = null;
+  if (player.seeking || player.readyState < 2) {
+    $('replayHint').textContent = 'Wait for the paused picture to appear before choosing it.';
+    return;
+  }
+  try {
+    const preview = document.createElement('canvas');
+    preview.width = 64;
+    preview.height = 36;
+    const ctx = preview.getContext('2d');
+    ctx.drawImage(player, 0, 0, 64, 36);
+    createReplayFrameMatcher(ctx.getImageData(0, 0, 64, 36).data);
+  } catch (error) {
+    $('replayHint').textContent = alertError(error);
+    return;
+  }
+  replayFrame = { time: player.currentTime };
+  $('replayHint').textContent = 'Using the graphic at ' + time(replayFrame.time) + '.';
+  sync();
+};
+$('clearReplay').onclick = resetReplay;
+for (const [id, delta] of [['replayBack', -0.1], ['replayForward', 0.1]]) {
+  $(id).onclick = () => {
+    player.pause();
+    previewEnd = null;
+    player.currentTime = Math.max(0, Math.min(player.duration, player.currentTime + delta));
+  };
+}
 function loadFile(next) {
   if (!next) return;
   player.pause();
@@ -159,6 +205,7 @@ function loadFile(next) {
   fileURL = URL.createObjectURL(next);
   moments = [];
   resetScore();
+  resetReplay();
   $('manualTime').value = '0';
   $('captions').value = '';
   $('duration').textContent = '—';
@@ -265,6 +312,8 @@ $('analyze').onclick = () =>
       throw new Error('Choose a captions file under 10 MB.');
     const captionText = captions ? await captions.text() : '';
     show(0, 'Scanning match audio');
+    const stages = 1 + Number(!!calibration) + Number(!!replayFrame);
+    let replays = [];
     let audio = [],
       visual = [],
       audioOK = false;
@@ -275,7 +324,7 @@ $('analyze').onclick = () =>
         duration: player.duration,
         signal,
         onProgress: (p, details) => {
-          show(p * (calibration ? 0.45 : 1), 'Scanning match audio');
+          show(p / stages, 'Scanning match audio');
           if (details?.audioScanned === false)
             notices.push('Audio decoding was unavailable. Used captions.');
         },
@@ -283,26 +332,40 @@ $('analyze').onclick = () =>
       audioOK = true;
     } catch (e) {
       signal.throwIfAborted();
-      if (!calibration) throw e;
+      if (!calibration && !replayFrame) throw e;
       notices.push('Audio scan: ' + alertError(e));
     }
     if (calibration) {
-      show(0.45, 'Checking score graphic');
+      show(1 / stages, 'Checking score graphic');
       try {
         visual = await scanScoreboard(file, calibration, {
           signal,
-          onProgress: (p) => show(0.45 + 0.55 * p, 'Checking score graphic'),
+          onProgress: (p) => show((1 + p) / stages, 'Checking score graphic'),
         });
       } catch (e) {
         signal.throwIfAborted();
-        if (!audioOK)
+        if (!audioOK && !replayFrame)
           throw new Error(notices.join(' ') + ' Score scan: ' + alertError(e));
         notices.push('Score scan: ' + alertError(e));
       }
     }
+    if (replayFrame) {
+      try {
+        replays = await scanReplays(file, replayFrame, {
+          signal,
+          onProgress: (p) => show((stages - 1 + p) / stages, 'Checking broadcast replays'),
+        });
+      } catch (e) {
+        signal.throwIfAborted();
+        notices.push('Replay scan: ' + alertError(e));
+        if (!audioOK && !visual.length) throw new Error(notices.join(' '));
+      }
+    }
     signal.throwIfAborted();
     const prior = moments;
-    moments = combineCandidates(audio, visual);
+    const rebounds = recogniseReboundSaves(parseCaptions(captionText), visual);
+    const passages = mergeReplayCandidates(audio, replays);
+    moments = mergeReboundSaves(combineCandidates(passages, visual), rebounds);
     for (const row of moments) {
       const old = prior.find(
         (p) => p.kind === row.kind && Math.abs(p.time - row.time) < 1,
@@ -360,6 +423,8 @@ $('saveReview').onclick = () => {
     sourceFile: file.name,
     duration: player.duration,
     scoreBox: calibration || null,
+    replayFrame: replayFrame || null,
+    captionsFile: $('captions').files[0]?.name || null,
     events: moments.map((row) => ({
       ...row,
       clip: clipWindow(row.time, player.duration),

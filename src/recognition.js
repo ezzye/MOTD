@@ -1,3 +1,4 @@
+import { commentaryChance } from './chances.js';
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny';
 
 const WINDOW_SECONDS = 0.5;
@@ -19,7 +20,6 @@ const GOAL_CALLS = [
   /\b(?:knocks?|tucks?|slots?|turns?|pokes?|taps?|heads?) it in(?:[!.]?$|\s+the net\b|\s+(?:from\s+)?\d+\s*(?:yards?|yds?|met(?:er|re)s?)\b)/i,
   new RegExp(`\\b(?:(?:takes?|grabs?) an? ${SCORELINE} lead|makes? it ${SCORELINE}|(?:go|goes) ${SCORELINE} up)\\b`, 'i'),
 ];
-const CHANCE = /\b(?:what a (?:chance|save|miss)|(?:big|great|huge|good|clear|golden) chance|(?:great|brilliant|superb|excellent|fine|fantastic|wonderful|crucial) save|off the (?:bar|crossbar|post)|hits? the (?:bar|crossbar|post|woodwork)|saved by|keeps? it out|just (?:wide|over)|flashes? wide|goes? narrowly wide|miss(?:es|ed)? (?:the target|from close range|an? open goal)|should have scored|denied by)\b/i;
 const GOAL_KICK_OR_PREVIEW = /\b(?:goal kick|(?:can|could|may|might|should|would) (?:he |she |they )?(?:have )?scor(?:e|ed)|(?:looking|needs?|hopes?) to score|(?:look(?:ing)? for|needs?|search(?:es|ing)? for) (?:a|the|an) (?:goal|equali[sz]er)|if (?:he|she|they) scores?)\b/i;
 const HISTORICAL_CALL = /\b(?:remember (?:when|how)|(?:last|previous) (?:match|game|season)|last (?:night|week|month|year)|yesterday|earlier (?:today|this (?:match|game)|in the (?:match|game)))\b/i;
 const HYPOTHETICAL_FINISH = /\b(?:(?:if|unless|suppose)(?: [\w'-]+){0,5} (?:takes?|grabs?|makes?|goes|scores?|knocks?|tucks?|slots?|turns?|pokes?|taps?|heads?|shot)|(?:didn't|did not|doesn't|does not|don't|do not|couldn't|could not|never) (?:actually )?(?:knock|tuck|slot|turn|poke|tap|head) it in)\b/i;
@@ -79,9 +79,16 @@ export function captionCandidates(cues) {
       candidates.push({ ...candidate, kind: 'possible-goal', score: 12,
         reason: `Commentary may call a goal: “${caption.text}”` });
     }
-    if (CHANCE.test(cue.body) || cancelled) {
-      const reason = cancelled ? 'Commentary calls a goal and then mentions a cancellation' : 'Commentary may describe a chance';
-      candidates.push({ ...candidate, kind: 'chance', score: cancelled ? 10 : 8, reason: `${reason}: “${caption.text}”` });
+    const typed = commentaryChance(cue, cues[index - 1]);
+    if (typed || cancelled) {
+      const outcome = typed?.outcome || 'attempt';
+      const description = cancelled ? 'A possible goal is called back' : typed?.description ? typed.description :
+        outcome === 'save' ? 'Possible save in commentary' :
+        outcome === 'near-miss' ? 'Possible near miss in commentary' : 'Possible chance in commentary';
+      candidates.push({ ...candidate, time: typed?.time ?? cue.start, kind: 'chance', outcome,
+        score: cancelled ? 10 : outcome === 'attempt' ? 8 : 12,
+        evidence: { caption, ...(typed ? { trigger: typed.trigger, ...(typed.previousCue ? { previousCue: typed.previousCue } : {}) } : {}) },
+        reason: `${description}: “${caption.text}”` });
     }
   }
   return candidates;
@@ -158,9 +165,9 @@ export function rankCandidates(audio, commentary) {
   const ranked = [];
 
   function add(candidate) {
-    const separation = candidate.kind === 'crowd' ? 5 : 3;
+    const separation = candidate.kind === 'crowd' ? 5 : candidate.kind === 'chance' ? 7 : 3;
     if (ranked.length >= MAX_CANDIDATES
-      || ranked.some((other) => other.kind === candidate.kind && Math.abs(other.time - candidate.time) < separation)) return false;
+      || ranked.some((other) => other.kind === candidate.kind && other.outcome === candidate.outcome && Math.abs(other.time - candidate.time) < separation)) return false;
     ranked.push(candidate);
     return true;
   }

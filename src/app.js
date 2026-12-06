@@ -1,0 +1,592 @@
+import { MatchCapture } from './recorder.js';
+import { analyzeMatch } from './recognition.js';
+import { clipWindow, exportClip } from './clips.js';
+import { scanScoreboard, combineCandidates } from './scoreboard.js';
+
+const $ = (id) => document.getElementById(id);
+const pageSource = '<!doctype html>\n' + document.documentElement.outerHTML;
+const player = $('reviewVideo'),
+  live = $('capturePreview');
+let file,
+  fileURL,
+  moments = [],
+  calibration,
+  task,
+  previewEnd,
+  target,
+  capture,
+  capturePhase = 'idle';
+let selection, pointer, cropFrame;
+const kinds = {
+  crowd: 'Crowd reaction',
+  'possible-goal': 'Possible goal',
+  'score-change': 'Score change',
+  chance: 'Possible chance',
+  manual: 'Marked moment',
+};
+function time(sec) {
+  const s = Math.floor(Math.max(0, sec || 0));
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
+}
+function status(text, error = false, el = $('progress')) {
+  el.textContent = text;
+  el.dataset.error = String(error);
+}
+function alertError(e) {
+  return e.name === 'AbortError' ? 'Cancelled.' : e.message || String(e);
+}
+function download(blob, filename) {
+  const url = URL.createObjectURL(blob),
+    a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function button(label, click) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = click;
+  return b;
+}
+function showPanel(edit) {
+  $('editor').hidden = !edit;
+  $('recorder').hidden = edit;
+  $('editTab').setAttribute('aria-pressed', String(edit));
+  $('recordTab').setAttribute('aria-pressed', String(!edit));
+}
+$('editTab').onclick = () => showPanel(true);
+$('recordTab').onclick = () => showPanel(false);
+function busyCapture() {
+  return ['opening', 'recording', 'saving'].includes(capturePhase);
+}
+function usable() {
+  return file && Number.isFinite(player.duration) && player.duration > 0;
+}
+function sync() {
+  const busy = !!task || busyCapture(),
+    ready = usable() && !busy;
+  for (const id of [
+    'analyze',
+    'exportManual',
+    'addManual',
+    'useTime',
+    'setScore',
+    'clearScore',
+    'manualTime',
+  ])
+    $(id).disabled = !ready;
+  $('saveReview').disabled = busy || !moments.length;
+  $('sourceFile').disabled = busy;
+  $('captions').disabled = busy;
+  $('cancel').hidden = !task;
+  $('bar').hidden = !task;
+  $('clearScore').hidden = !calibration;
+  for (const el of $('candidates').querySelectorAll('select,button'))
+    el.disabled = !ready;
+  const canRecord =
+    !!window.showSaveFilePicker &&
+    !!navigator.mediaDevices?.getDisplayMedia &&
+    !!MatchCapture.supportedMime();
+  $('chooseFile').disabled = !canRecord || busy || capturePhase === 'choosing';
+  $('start').disabled =
+    !canRecord || busy || !target || capturePhase === 'choosing';
+  $('stop').hidden = !['recording', 'saving'].includes(capturePhase);
+  $('stop').disabled = capturePhase !== 'recording';
+  if (!canRecord)
+    status(
+      'Tab recording requires desktop Chrome with a local file picker and H.264/AAC recording support.',
+      true,
+      $('recordStatus'),
+    );
+}
+function render() {
+  $('candidates').replaceChildren();
+  $('count').textContent = moments.length;
+  for (const item of moments) {
+    const li = document.createElement('li'),
+      top = document.createElement('div'),
+      title = document.createElement('b'),
+      stamp = document.createElement('time'),
+      reason = document.createElement('p'),
+      controls = document.createElement('div');
+    title.textContent = kinds[item.kind] || item.kind;
+    stamp.textContent = time(item.time);
+    reason.textContent = item.reason;
+    top.append(stamp, title, reason);
+    controls.className = 'controls';
+    const choice = document.createElement('select');
+    choice.setAttribute('aria-label', 'Review ' + stamp.textContent);
+    for (const [value, label] of [
+      ['', 'Unreviewed'],
+      ['goal', 'Goal'],
+      ['chance', 'Big chance'],
+      ['other', 'Other moment'],
+      ['false-alarm', 'False alarm'],
+    ])
+      choice.add(new Option(label, value));
+    choice.value = item.review || '';
+    choice.onchange = () => {
+      item.review = choice.value;
+    };
+    controls.append(
+      button('Preview', () => previewClip(item.time)),
+      button('Export MP4', () => void cut(item.time)),
+      choice,
+    );
+    li.append(top, controls);
+    $('candidates').append(li);
+  }
+  sync();
+}
+function resetScore() {
+  calibration = undefined;
+  $('scoreHint').textContent =
+    'Pause early with the score visible. The score scan starts at that frame.';
+  sync();
+}
+function loadFile(next) {
+  if (!next) return;
+  player.pause();
+  previewEnd = null;
+  player.removeAttribute('src');
+  if (fileURL) URL.revokeObjectURL(fileURL);
+  file = next;
+  fileURL = URL.createObjectURL(next);
+  moments = [];
+  resetScore();
+  $('manualTime').value = '0';
+  $('captions').value = '';
+  $('duration').textContent = '—';
+  $('filename').textContent = next.name;
+  $('editorEmpty').hidden = true;
+  status('Reading recording…');
+  player.src = fileURL;
+  render();
+}
+$('sourceFile').onchange = (e) => {
+  loadFile(e.target.files[0]);
+  e.target.value = '';
+};
+player.onloadedmetadata = () => {
+  if (usable()) {
+    status('Ready to find moments or cut a clip.');
+    $('duration').textContent = time(player.duration);
+    $('manualTime').max = player.duration;
+  } else
+    status(
+      'The browser could not read a finite duration. Open a seekable MP4 recording.',
+      true,
+    );
+  sync();
+};
+player.onerror = () => {
+  if (file) {
+    status(
+      'Chrome could not play this recording. Choose a playable local video with sound.',
+      true,
+    );
+    sync();
+  }
+};
+player.ontimeupdate = () => {
+  if (previewEnd != null && player.currentTime >= previewEnd) {
+    player.pause();
+    previewEnd = null;
+  }
+};
+function manualSecond() {
+  const n = $('manualTime').valueAsNumber;
+  if (!Number.isFinite(n) || n < 0 || n > player.duration)
+    throw new Error('Enter a second within the recording.');
+  return n;
+}
+$('useTime').onclick = () => {
+  $('manualTime').value = Number(player.currentTime.toFixed(2));
+};
+$('addManual').onclick = () => {
+  try {
+    const n = manualSecond();
+    moments.push({
+      kind: 'manual',
+      time: n,
+      source: 'manual',
+      reason: 'Marked during review.',
+      review: '',
+    });
+    moments.sort((a, b) => a.time - b.time);
+    render();
+  } catch (e) {
+    status(alertError(e), true);
+  }
+};
+async function previewClip(second) {
+  try {
+    const w = clipWindow(second, player.duration);
+    player.currentTime = w.start;
+    previewEnd = w.end;
+    await player.play();
+    status('Previewing ' + time(w.start) + ' – ' + time(w.end) + '.');
+  } catch (e) {
+    status(alertError(e), true);
+  }
+}
+async function run(action) {
+  if (task || !usable()) return;
+  task = new AbortController();
+  previewEnd = null;
+  player.pause();
+  $('bar').value = 0;
+  sync();
+  const progress = (value, label) => {
+    if (task) {
+      $('bar').value = value;
+      status(label + ' · ' + Math.round(value * 100) + '%');
+    }
+  };
+  try {
+    await action(task.signal, progress);
+  } catch (e) {
+    status(alertError(e), e.name !== 'AbortError');
+  } finally {
+    task = null;
+    sync();
+  }
+}
+$('cancel').onclick = () => task?.abort();
+$('analyze').onclick = () =>
+  run(async (signal, show) => {
+    const captions = $('captions').files[0];
+    if (captions && captions.size > 10 * 1024 * 1024)
+      throw new Error('Choose a captions file under 10 MB.');
+    const captionText = captions ? await captions.text() : '';
+    show(0, 'Scanning match audio');
+    let audio = [],
+      visual = [],
+      audioOK = false;
+    const notices = [];
+    try {
+      audio = await analyzeMatch(file, {
+        captionText,
+        duration: player.duration,
+        signal,
+        onProgress: (p, details) => {
+          show(p * (calibration ? 0.45 : 1), 'Scanning match audio');
+          if (details?.audioScanned === false)
+            notices.push('Audio decoding was unavailable. Used captions.');
+        },
+      });
+      audioOK = true;
+    } catch (e) {
+      signal.throwIfAborted();
+      if (!calibration) throw e;
+      notices.push('Audio scan: ' + alertError(e));
+    }
+    if (calibration) {
+      show(0.45, 'Checking score graphic');
+      try {
+        visual = await scanScoreboard(file, calibration, {
+          signal,
+          onProgress: (p) => show(0.45 + 0.55 * p, 'Checking score graphic'),
+        });
+      } catch (e) {
+        signal.throwIfAborted();
+        if (!audioOK)
+          throw new Error(notices.join(' ') + ' Score scan: ' + alertError(e));
+        notices.push('Score scan: ' + alertError(e));
+      }
+    }
+    signal.throwIfAborted();
+    const prior = moments;
+    moments = combineCandidates(audio, visual);
+    for (const row of moments) {
+      const old = prior.find(
+        (p) => p.kind === row.kind && Math.abs(p.time - row.time) < 1,
+      );
+      row.review = old?.review || '';
+    }
+    for (const old of prior.filter(
+      (p) =>
+        p.kind === 'manual' ||
+        (p.review &&
+          !moments.some(
+            (c) => c.kind === p.kind && Math.abs(c.time - p.time) < 1,
+          )),
+    ))
+      moments.push(old);
+    moments.sort((a, b) => a.time - b.time);
+    render();
+    const summary = moments.length
+      ? 'Scan complete. Review ' + moments.length + ' moments below.'
+      : 'Scan complete. No candidates were found. Add captions, select the score or mark a moment in the player.';
+    status([summary, ...new Set(notices)].join(' '));
+  });
+async function cut(second) {
+  return run(async (signal, show) => {
+    const w = clipWindow(second, player.duration);
+    show(0, 'Encoding MP4');
+    const blob = await exportClip(file, {
+      time: second,
+      duration: player.duration,
+      signal,
+      onProgress: (p) => show(p, 'Encoding MP4'),
+    });
+    signal.throwIfAborted();
+    const name =
+      file.name.replace(/\.[^.]+$/, '') +
+      ' ' +
+      time(w.start).replaceAll(':', '-') +
+      '.mp4';
+    download(blob, name);
+    status(
+      'Exported ' + name + ' · ' + (w.end - w.start).toFixed(1) + ' seconds.',
+    );
+  });
+}
+$('exportManual').onclick = () => {
+  try {
+    void cut(manualSecond());
+  } catch (e) {
+    status(alertError(e), true);
+  }
+};
+$('saveReview').onclick = () => {
+  const data = {
+    version: 1,
+    sourceFile: file.name,
+    duration: player.duration,
+    scoreBox: calibration || null,
+    events: moments.map((row) => ({
+      ...row,
+      clip: clipWindow(row.time, player.duration),
+    })),
+  };
+  download(
+    new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+    file.name.replace(/\.[^.]+$/, '') + '-review.json',
+  );
+};
+const canvas = $('calibrationCanvas');
+function paint() {
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(cropFrame, 0, 0);
+  if (selection) {
+    ctx.strokeStyle = '#b9ff49';
+    ctx.lineWidth = Math.max(2, canvas.width / 450);
+    ctx.strokeRect(
+      selection.x * canvas.width,
+      selection.y * canvas.height,
+      selection.w * canvas.width,
+      selection.h * canvas.height,
+    );
+  }
+}
+function setFields() {
+  for (const [key, id] of [
+    ['x', 'cropX'],
+    ['y', 'cropY'],
+    ['w', 'cropW'],
+    ['h', 'cropH'],
+  ])
+    $(id).value = selection ? (100 * selection[key]).toFixed(3) : '';
+}
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+    y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+  };
+}
+$('setScore').onclick = () => {
+  if (player.readyState < 2 || !player.videoWidth) {
+    status(
+      'Play or seek to a frame where the score is visible, then pause it.',
+      true,
+    );
+    return;
+  }
+  previewEnd = null;
+  player.pause();
+  cropFrame = document.createElement('canvas');
+  cropFrame.width = canvas.width = player.videoWidth;
+  cropFrame.height = canvas.height = player.videoHeight;
+  cropFrame.getContext('2d').drawImage(player, 0, 0);
+  selection = calibration ? { ...calibration } : undefined;
+  setFields();
+  paint();
+  $('cropStatus').textContent = '';
+  $('cropDialog').showModal();
+};
+canvas.onpointerdown = (e) => {
+  pointer = point(e);
+  canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove = (e) => {
+  if (!pointer) return;
+  const p = point(e);
+  selection = {
+    x: Math.min(pointer.x, p.x),
+    y: Math.min(pointer.y, p.y),
+    w: Math.abs(p.x - pointer.x),
+    h: Math.abs(p.y - pointer.y),
+  };
+  setFields();
+  paint();
+};
+canvas.onpointerup = (e) => {
+  if (pointer) canvas.onpointermove(e);
+  pointer = null;
+};
+canvas.onpointercancel = () => {
+  pointer = null;
+};
+$('coords').oninput = () => {
+  const [x, y, w, h] = ['cropX', 'cropY', 'cropW', 'cropH'].map(
+    (id) => $(id).valueAsNumber / 100,
+  );
+  selection = { x, y, w, h };
+  if ([x, y, w, h].every(Number.isFinite)) paint();
+};
+$('applyCrop').onclick = () => {
+  if (
+    !selection ||
+    !['x', 'y', 'w', 'h'].every((k) => Number.isFinite(selection[k])) ||
+    selection.w * canvas.width < 8 ||
+    selection.h * canvas.height < 6 ||
+    selection.x < 0 ||
+    selection.y < 0 ||
+    selection.x + selection.w > 1.00001 ||
+    selection.y + selection.h > 1.00001
+  ) {
+    $('cropStatus').textContent =
+      'Select a rectangle inside the picture that includes both digits.';
+    return;
+  }
+  calibration = { ...selection, time: player.currentTime };
+  $('scoreHint').textContent =
+    'Score box selected at ' + time(calibration.time) + '.';
+  $('cropDialog').close();
+  sync();
+};
+$('cancelCrop').onclick = () => $('cropDialog').close();
+$('clearScore').onclick = resetScore;
+$('cropDialog').onclose = () => {
+  cropFrame = null;
+  pointer = null;
+};
+
+const captureStatus = (message, error = false) =>
+  status(message, error, $('recordStatus'));
+$('chooseFile').onclick = async () => {
+  capturePhase = 'choosing';
+  sync();
+  try {
+    const next = await window.showSaveFilePicker({
+      id: 'motd-match',
+      suggestedName:
+        'Match ' +
+        new Date().toISOString().replaceAll(':', '-').slice(0, 19) +
+        '.mp4',
+      types: [
+        { description: 'Match video', accept: { 'video/mp4': ['.mp4'] } },
+      ],
+      excludeAcceptAllOption: true,
+    });
+    if (!next.name.toLowerCase().endsWith('.mp4'))
+      throw new Error('Choose a filename ending in .mp4.');
+    target = next;
+    $('destination').textContent = 'Save to ' + next.name;
+    captureStatus('Ready. Select the match tab and include its sound.');
+  } catch (e) {
+    if (e.name !== 'AbortError') captureStatus(alertError(e), true);
+  } finally {
+    capturePhase = 'idle';
+    sync();
+  }
+};
+$('start').onclick = async () => {
+  if (!target || busyCapture()) return;
+  const c = new MatchCapture({
+    onLevel: (n) => {
+      $('level').value = n;
+    },
+    onStatus: captureStatus,
+    onEnded: (why) => {
+      if (capturePhase === 'recording') void stop(why);
+    },
+  });
+  capture = c;
+  capturePhase = 'opening';
+  sync();
+  try {
+    await c.start(target, live);
+    capturePhase = 'recording';
+    $('recordEmpty').hidden = true;
+    captureStatus(
+      'Recording the replay and tab sound. Stop and save when the match ends.',
+    );
+  } catch (e) {
+    capture = null;
+    capturePhase = 'idle';
+    captureStatus(alertError(e), true);
+  }
+  sync();
+};
+async function stop(reason = '') {
+  if (capturePhase !== 'recording') return;
+  capturePhase = 'saving';
+  sync();
+  captureStatus('Finishing the MP4. Keep this tab open.');
+  try {
+    const result = await capture.stop();
+    if (result.error) throw new Error(result.error);
+    const saved = await target.getFile();
+    if (!saved.size || saved.size !== result.bytes)
+      throw new Error('The recorded file size could not be verified.');
+    loadFile(saved);
+    showPanel(true);
+    captureStatus((reason ? reason + ' ' : '') + 'Saved ' + saved.name + '.');
+    $('destination').textContent = 'Saved ' + saved.name;
+  } catch (e) {
+    captureStatus(alertError(e), true);
+  } finally {
+    capture = null;
+    target = null;
+    capturePhase = 'idle';
+    $('recordEmpty').hidden = false;
+    sync();
+  }
+}
+$('stop').onclick = () => void stop();
+setInterval(() => {
+  if (capture) $('recordClock').textContent = time(capture.elapsed());
+}, 300);
+window.addEventListener('beforeunload', (e) => {
+  if (task || busyCapture()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+function appFile() {
+  return new File([pageSource], 'MOTD.html', { type: 'text/html' });
+}
+$('saveTool').onclick = () => download(appFile(), 'MOTD.html');
+$('shareTool').onclick = async () => {
+  const app = appFile();
+  try {
+    if (navigator.canShare?.({ files: [app] })) {
+      await navigator.share({ files: [app], title: 'MOTD' });
+      return;
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  download(app, 'MOTD.html');
+  $('shareStatus').textContent =
+    'Attach the downloaded HTML file to share the app.';
+};
+sync();

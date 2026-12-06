@@ -1,0 +1,14 @@
+The standalone file includes Mediabunny and @mediabunny/aac-encoder 1.66.5,
+copyright Vanilagy and contributors, under the Mozilla Public License 2.0.
+Their corresponding sources are available in the pinned npm packages and the
+upstream project at https://github.com/Vanilagy/mediabunny. The npm lockfile
+identifies the exact distributions. The application imports the upstream code
+unchanged. Rebuild with npm ci and npm run build.
+
+The optional AAC encoder includes FFmpeg AAC compiled to WebAssembly under
+LGPL version 2.1 or later. Upstream publishes the specific FFmpeg revision,
+Emscripten version, bridge source, and commands needed to rebuild or replace
+the encoder in https://www.npmjs.com/package/@mediabunny/aac-encoder/v/1.66.5.
+FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/60a2818f76dcd1fee3155b1791304af104a0fc1b.
+Use the build instructions there and the application build to relink a replacement.
+The standalone app's Software notices section contains the dependency licences.

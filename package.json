@@ -1,0 +1,10 @@
+{
+  "name": "motd-moments-of-the-day",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local football replay recorder, browser moment recognition and 30-second MP4 clipping.",
+  "scripts": { "build": "node scripts/build.mjs", "test": "node --test" },
+  "dependencies": { "mediabunny": "1.66.5", "@mediabunny/aac-encoder": "1.66.5" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
